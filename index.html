@@ -47,9 +47,8 @@ nav a{color:var(--acc);margin-right:12px}
       <div id="count" style="font-weight:600"></div>
       <label class="mut" for="name">Your name</label>
       <input id="name" maxlength="40" placeholder="e.g. Sam">
-      <label class="mut" for="plus">Bringing</label>
-      <select id="plus"></select>
       <button id="vote">I'm in</button>
+      <div id="plusbox" class="hidden" style="margin-top:14px"></div>
       <div id="mystatus" class="mut" style="margin-top:10px"></div>
       <div id="notice" class="notice hidden"></div>
     </section>
@@ -107,7 +106,7 @@ nav a{color:var(--acc);margin-right:12px}
 
 <script>
 // ---- Set this to your Apps Script web app URL ----
-const API_URL = 'https://script.google.com/macros/s/AKfycbxNN8974J9J6vFCcee7EAw0hZ9H-73IzKjVFbYiMS6mSvGgBM616Ls2w8saAxXMaPBjMA/exec';
+const API_URL = 'PUT_APPS_SCRIPT_WEB_APP_URL_HERE';
 // ---------------------------------------------------
 
 const $ = id => document.getElementById(id);
@@ -170,10 +169,8 @@ function renderVote() {
   $('price').textContent = ev.price ? `Price: ${ev.price} per person` : '';
   $('count').textContent = `${state.used} of ${state.limit} seats taken` + (state.waitlist.length ? ` · ${state.waitlist.length} party waiting` : '');
 
-  const plus = $('plus');
-  if (!plus.options.length) for (let i = 0; i <= 5; i++) plus.add(new Option(i === 0 ? 'Just me' : `Me + ${i}`, i));
-  if (going) plus.value = Math.min(5, mine.seats - 1);
   if (!$('name').value && mine && mine.name) $('name').value = mine.name;
+  renderPlus(going);
 
   $('vote').textContent = going ? 'Remove my vote' : "I'm in";
   $('vote').className = going ? 'danger' : '';
@@ -182,7 +179,7 @@ function renderVote() {
   if (going) {
     const ci = state.confirmed.findIndex(p => p.you);
     const wi = state.waitlist.findIndex(p => p.you);
-    if (ci >= 0) status = `You're in: ${mine.seats} seat${mine.seats > 1 ? 's' : ''} confirmed.`;
+    if (ci >= 0) status = "You're in" + (mine.plusOnes ? ` with ${mine.plusOnes} +1${mine.plusOnes > 1 ? 's' : ''}` : '') + '.';
     else if (wi >= 0) status = `You're on the waitlist (party ${wi + 1}). You move up automatically if seats free up.`;
   }
   $('mystatus').textContent = status;
@@ -201,26 +198,55 @@ function fillList(id, arr, empty) {
   if (!arr.length) { ul.append(el('li', empty, 'mut')); return; }
   arr.forEach((p, i) => {
     const li = el('li');
-    li.append(el('span', `${i + 1}. ${p.name}${p.seats > 1 ? ` +${p.seats - 1}` : ''}`));
+    li.append(el('span', `${i + 1}. ${p.name}`));
     if (p.you) li.append(el('span', 'you', 'tag'));
     ul.append(li);
   });
 }
 
 $('vote').onclick = async () => {
-  const mine = state.mine;
-  const going = !(mine && mine.status === 'going');
-  const btn = $('vote');
-  btn.disabled = true;
+  const going = !(state.mine && state.mine.status === 'going');
+  const name = $('name').value.trim();
+  if (going && !name) { $('mystatus').textContent = 'Type your name first.'; return; }
+  await action('setSelf', { going, name });
+};
+
+async function action(name, extra = {}) {
   try {
-    await api('vote', { going, name: $('name').value.trim(), plusOnes: Number($('plus').value) });
+    await api(name, extra);
     await load();
   } catch (e) {
     $('mystatus').textContent = e.message;
-  } finally {
-    btn.disabled = false;
   }
-};
+}
+
+function renderPlus(going) {
+  const box = $('plusbox');
+  const plus = state.myPlus || [];
+  box.replaceChildren();
+  box.classList.toggle('hidden', !going && !plus.length);
+  if (box.classList.contains('hidden')) return;
+
+  box.append(el('div', 'Your +1s', 'mut'));
+  const ul = el('ul');
+  if (!plus.length) ul.append(el('li', 'None yet', 'mut'));
+  plus.forEach(p => {
+    const li = el('li');
+    li.append(el('span', `+1 · ${state.mine.name}`));
+    const b = el('button', 'Remove', 'secondary');
+    b.style.width = 'auto';
+    b.style.margin = '0';
+    b.onclick = () => action('removePlus', { slot: p.slot });
+    li.append(b);
+    ul.append(li);
+  });
+  box.append(ul);
+
+  const add = el('button', 'Add a +1', 'secondary');
+  add.disabled = !going || plus.length >= 5;
+  add.onclick = () => action('addPlus');
+  box.append(add);
+}
 
 function renderAdmin() {
   const isAdmin = !!state.me.admin;
@@ -258,7 +284,7 @@ function renderAdmin() {
     cb.checked = !!p.paid;
     cb.onchange = async () => { await api('setPaid', { target: p.id, paid: cb.checked }); await load(); };
     const lab = el('label', null, 'row');
-    lab.append(cb, el('span', `${p.name} · ${p.why} · ${p.seats} seat${p.seats > 1 ? 's' : ''}`));
+    lab.append(cb, el('span', `${p.name} · ${p.why}`));
     const li = el('li');
     li.append(lab);
     ul.append(li);
@@ -281,7 +307,7 @@ function renderAdmin() {
     const list = el('ul');
     (d.people || []).forEach(p => {
       const li = el('li');
-      li.append(el('span', `${p.name} · ${p.why} · ${p.seats} seat${p.seats > 1 ? 's' : ''}`), el('span', p.paid ? 'paid' : 'not paid', 'tag'));
+      li.append(el('span', `${p.name} · ${p.why}`), el('span', p.paid ? 'paid' : 'not paid', 'tag'));
       list.append(li);
     });
     if (!(d.people || []).length) list.append(el('li', 'No one confirmed or late-cancelled', 'mut'));
