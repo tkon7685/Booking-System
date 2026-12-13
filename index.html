@@ -30,36 +30,24 @@ li:last-child{border-bottom:0}
 .hidden{display:none}
 nav{font-size:14px;margin-bottom:12px}
 nav a{color:var(--acc);margin-right:12px}
-code{word-break:break-all}
 </style>
 </head>
 <body>
 <main>
   <div id="loading" class="mut">Loading…</div>
-
-  <!-- Facebook login -->
-  <section id="login" class="card hidden">
-    <p>Log in with Facebook to vote.</p>
-    <button id="fbbtn">Log in with Facebook</button>
-    <div id="loginerr" class="err"></div>
-  </section>
-
-  <!-- Waiting for approval -->
-  <section id="pending" class="card hidden">
-    <p>Thanks for logging in. The organiser needs to approve you before you can vote.</p>
-    <p class="mut">Send the organiser this ID so they can find you: <code id="myid"></code></p>
-  </section>
+  <div id="err" class="card err hidden"></div>
 
   <!-- Voting view -->
   <div id="votes" class="hidden">
-    <nav id="adminlink" class="hidden"><a href="#admin">Organiser page</a></nav>
     <h1 id="title">Session</h1>
     <div class="mut" id="when"></div>
     <div class="mut" id="price"></div>
 
     <section class="card">
       <div id="count" style="font-weight:600"></div>
-      <label class="mut" for="plus">Plus-ones (people you're bringing with you)</label>
+      <label class="mut" for="name">Your name</label>
+      <input id="name" maxlength="40" placeholder="e.g. Sam">
+      <label class="mut" for="plus">Bringing</label>
       <select id="plus"></select>
       <button id="vote">I'm in</button>
       <div id="mystatus" class="mut" style="margin-top:10px"></div>
@@ -76,47 +64,51 @@ code{word-break:break-all}
   <div id="admin" class="hidden">
     <nav><a href="#">Voting page</a></nav>
     <h1>Organiser</h1>
-    <div class="mut" id="summary"></div>
 
-    <h2>Session setup</h2>
-    <section class="card">
-      <label class="mut" for="f_title">Session title</label>
-      <input id="f_title">
-      <label class="mut" for="f_when">Date and time</label>
-      <input id="f_when" type="datetime-local">
-      <label class="mut" for="f_price">Price per person</label>
-      <input id="f_price" placeholder="e.g. $25">
-      <label class="mut" for="f_limit">Maximum attendance (seats)</label>
-      <input id="f_limit" type="number" min="1" max="500" value="10">
-      <button id="save">Save session</button>
-      <div id="savemsg" class="mut" style="margin-top:8px"></div>
+    <section id="keybox" class="card hidden">
+      <label class="mut" for="key">Organiser key</label>
+      <input id="key" type="password">
+      <button id="unlock">Unlock</button>
+      <div id="keymsg" class="err"></div>
     </section>
 
-    <h2>Members waiting for approval</h2>
-    <div class="card"><ul id="pendingMembers"></ul></div>
+    <div id="panel" class="hidden">
+      <div class="mut" id="summary"></div>
 
-    <h2>Payments</h2>
-    <div class="card">
-      <ul id="payers"></ul>
-      <div id="paysum" class="mut" style="margin-top:8px"></div>
+      <h2>Session setup</h2>
+      <section class="card">
+        <label class="mut" for="f_title">Session title</label>
+        <input id="f_title">
+        <label class="mut" for="f_when">Date and time</label>
+        <input id="f_when" type="datetime-local">
+        <label class="mut" for="f_price">Price per person</label>
+        <input id="f_price" placeholder="e.g. $25">
+        <label class="mut" for="f_limit">Maximum attendance (seats)</label>
+        <input id="f_limit" type="number" min="1" max="500" value="10">
+        <button id="save">Save session</button>
+        <div id="savemsg" class="mut" style="margin-top:8px"></div>
+      </section>
+
+      <h2>Payments</h2>
+      <div class="card">
+        <ul id="payers"></ul>
+        <div id="paysum" class="mut" style="margin-top:8px"></div>
+      </div>
+
+      <h2>Past polls</h2>
+      <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
+
+      <h2>New poll</h2>
+      <button id="newpoll" class="secondary">New poll</button>
+      <div id="ownmsg" class="mut" style="margin-top:6px"></div>
     </div>
-
-    <h2>Past polls</h2>
-    <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
-
-    <h2>New poll</h2>
-    <button id="newpoll" class="secondary">New poll</button>
-    <div id="ownmsg" class="mut" style="margin-top:6px"></div>
   </div>
 </main>
 
-<div id="fb-root"></div>
-<script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>
 <script>
-// ---- Set these two values ----
-const APP_ID = '2113542112658329';
-const API_URL = 'https://script.google.com/macros/s/AKfycbz0PB2ant52-aHKZCP5wLvK3J0To8vlKP02tlaTjLUn-axu3uOyRQMe-4hqjmiVi0xV/exec';
-// ------------------------------
+// ---- Set this to your Apps Script web app URL ----
+const API_URL = 'https://script.google.com/macros/s/AKfycbxNN8974J9J6vFCcee7EAw0hZ9H-73IzKjVFbYiMS6mSvGgBM616Ls2w8saAxXMaPBjMA/exec';
+// ---------------------------------------------------
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -125,66 +117,46 @@ const el = (tag, text, cls) => {
   if (cls) e.className = cls;
   return e;
 };
-let token = null, state = null, formPrefilled = false, pollTimer = null;
 
-window.fbAsyncInit = function () {
-  FB.init({ appId: APP_ID, cookie: true, xfbml: false, version: 'v21.0' });
-  FB.getLoginStatus(r => {
-    if (r.status === 'connected') { token = r.authResponse.accessToken; start(); }
-    else showLogin();
-  });
-};
-
-$('fbbtn').onclick = () => {
-  FB.login(r => {
-    if (r.authResponse) { token = r.authResponse.accessToken; start(); }
-    else $('loginerr').textContent = 'Facebook login was cancelled.';
-  }, { scope: 'public_profile' });
-};
-
-function showLogin() {
-  $('loading').classList.add('hidden');
-  $('login').classList.remove('hidden');
+// Each browser gets its own ID so it can change or remove only its own vote.
+let voterId = localStorage.getItem('bookingVoterId');
+if (!voterId) {
+  voterId = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  localStorage.setItem('bookingVoterId', voterId);
 }
+let adminKey = localStorage.getItem('bookingAdminKey') || '';
+let state = null, formPrefilled = false, armed = false;
 
 async function api(action, extra = {}) {
   const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, token, ...extra })
+    body: JSON.stringify({ action, voterId, adminKey, ...extra })
   });
   const data = await res.json();
   if (data.error) throw new Error(data.error);
   return data;
 }
 
-async function start() {
-  await load();
-  clearInterval(pollTimer);
-  pollTimer = setInterval(() => { if (location.hash !== '#admin') load(); }, 15000);
-}
-
 async function load() {
   try {
     state = await api('state');
     $('loading').classList.add('hidden');
-    $('login').classList.add('hidden');
+    $('err').classList.add('hidden');
     render();
   } catch (e) {
-    if (/sign-in|log in|signed in/i.test(e.message)) { token = null; showLogin(); $('loginerr').textContent = e.message; }
-    else { $('loading').textContent = e.message; $('loading').classList.remove('hidden'); }
+    $('loading').classList.add('hidden');
+    $('err').textContent = 'Could not load the booking: ' + e.message;
+    $('err').classList.remove('hidden');
   }
 }
 
 function render() {
-  const showAdmin = location.hash === '#admin' && state.me.admin;
-  $('votes').classList.toggle('hidden', showAdmin || !state.me.approved);
-  $('admin').classList.toggle('hidden', !showAdmin);
-  $('pending').classList.toggle('hidden', state.me.approved);
-  $('myid').textContent = state.me.id;
-  $('adminlink').classList.toggle('hidden', !state.me.admin);
-  if (!state.me.approved) return;
-  if (showAdmin) renderAdmin(); else renderVote();
+  const admin = location.hash === '#admin';
+  $('votes').classList.toggle('hidden', admin);
+  $('admin').classList.toggle('hidden', !admin);
+  if (!state) return;
+  if (admin) renderAdmin(); else renderVote();
 }
 
 function renderVote() {
@@ -198,18 +170,18 @@ function renderVote() {
   $('price').textContent = ev.price ? `Price: ${ev.price} per person` : '';
   $('count').textContent = `${state.used} of ${state.limit} seats taken` + (state.waitlist.length ? ` · ${state.waitlist.length} party waiting` : '');
 
-  // Plus-ones dropdown: 0 to 5
   const plus = $('plus');
   if (!plus.options.length) for (let i = 0; i <= 5; i++) plus.add(new Option(i === 0 ? 'Just me' : `Me + ${i}`, i));
   if (going) plus.value = Math.min(5, mine.seats - 1);
+  if (!$('name').value && mine && mine.name) $('name').value = mine.name;
 
   $('vote').textContent = going ? 'Remove my vote' : "I'm in";
   $('vote').className = going ? 'danger' : '';
 
   let status = "You haven't voted yet.";
   if (going) {
-    const ci = state.confirmed.findIndex(p => p.fbId === state.me.id);
-    const wi = state.waitlist.findIndex(p => p.fbId === state.me.id);
+    const ci = state.confirmed.findIndex(p => p.you);
+    const wi = state.waitlist.findIndex(p => p.you);
     if (ci >= 0) status = `You're in: ${mine.seats} seat${mine.seats > 1 ? 's' : ''} confirmed.`;
     else if (wi >= 0) status = `You're on the waitlist (party ${wi + 1}). You move up automatically if seats free up.`;
   }
@@ -230,17 +202,18 @@ function fillList(id, arr, empty) {
   arr.forEach((p, i) => {
     const li = el('li');
     li.append(el('span', `${i + 1}. ${p.name}${p.seats > 1 ? ` +${p.seats - 1}` : ''}`));
-    if (p.fbId === state.me.id) li.append(el('span', 'you', 'tag'));
+    if (p.you) li.append(el('span', 'you', 'tag'));
     ul.append(li);
   });
 }
 
 $('vote').onclick = async () => {
-  const going = !(state.mine && state.mine.status === 'going');
+  const mine = state.mine;
+  const going = !(mine && mine.status === 'going');
   const btn = $('vote');
   btn.disabled = true;
   try {
-    await api('vote', { going, plusOnes: Number($('plus').value) });
+    await api('vote', { going, name: $('name').value.trim(), plusOnes: Number($('plus').value) });
     await load();
   } catch (e) {
     $('mystatus').textContent = e.message;
@@ -250,6 +223,14 @@ $('vote').onclick = async () => {
 };
 
 function renderAdmin() {
+  const isAdmin = !!state.me.admin;
+  $('keybox').classList.toggle('hidden', isAdmin);
+  $('panel').classList.toggle('hidden', !isAdmin);
+  if (!isAdmin) {
+    if (adminKey) $('keymsg').textContent = 'That key did not match. Try again.';
+    return;
+  }
+  $('keymsg').textContent = '';
   $('summary').textContent = `${state.used} of ${state.limit} seats confirmed` + (state.waitlist.length ? ` · ${state.waitlist.length} party waiting` : '');
 
   if (!formPrefilled && state.event) {
@@ -264,29 +245,6 @@ function renderAdmin() {
     }
   }
 
-  const pend = $('pendingMembers');
-  pend.replaceChildren();
-  const waiting = (state.members || []).filter(m => !m.approved);
-  if (!waiting.length) pend.append(el('li', 'No one waiting for approval', 'mut'));
-  waiting.forEach(m => {
-    const li = el('li');
-    const input = document.createElement('input');
-    input.placeholder = 'Name in the group';
-    input.value = m.name || '';
-    input.style.width = '55%';
-    input.style.margin = '0';
-    const btn = el('button', 'Approve', '');
-    btn.style.width = 'auto';
-    btn.style.margin = '0';
-    btn.onclick = async () => {
-      if (!input.value.trim()) { input.placeholder = 'Type a name first'; return; }
-      await api('approve', { fbId: m.fbId, name: input.value.trim() });
-      await load();
-    };
-    li.append(input, btn);
-    pend.append(li);
-  });
-
   const ul = $('payers');
   ul.replaceChildren();
   const payers = state.payers || [];
@@ -298,7 +256,7 @@ function renderAdmin() {
     cb.style.width = 'auto';
     cb.style.margin = '0';
     cb.checked = !!p.paid;
-    cb.onchange = async () => { await api('setPaid', { fbId: p.fbId, paid: cb.checked }); await load(); };
+    cb.onchange = async () => { await api('setPaid', { target: p.id, paid: cb.checked }); await load(); };
     const lab = el('label', null, 'row');
     lab.append(cb, el('span', `${p.name} · ${p.why} · ${p.seats} seat${p.seats > 1 ? 's' : ''}`));
     const li = el('li');
@@ -311,7 +269,7 @@ function renderAdmin() {
   const arch = $('archive');
   arch.replaceChildren();
   const archive = state.archive || [];
-  if (!archive.length) { arch.textContent = 'No past polls saved yet.'; }
+  if (!archive.length) arch.textContent = 'No past polls saved yet.';
   archive.forEach(a => {
     const d = a.data || {};
     const det = document.createElement('details');
@@ -333,22 +291,31 @@ function renderAdmin() {
   });
 }
 
-$('save').onclick = async () => {
-  const when = $('f_when').value;
-  if (!when) { $('savemsg').textContent = 'Pick a date and time.'; return; }
-  await api('saveEvent', {
-    title: $('f_title').value.trim(),
-    startsAt: new Date(when).toISOString(),
-    price: $('f_price').value.trim(),
-    limit: parseInt($('f_limit').value, 10)
-  });
-  $('savemsg').textContent = `Saved. Maximum attendance is ${$('f_limit').value}.`;
-  formPrefilled = false;
+$('unlock').onclick = async () => {
+  adminKey = $('key').value.trim();
+  localStorage.setItem('bookingAdminKey', adminKey);
   await load();
 };
 
+$('save').onclick = async () => {
+  const when = $('f_when').value;
+  if (!when) { $('savemsg').textContent = 'Pick a date and time.'; return; }
+  try {
+    await api('saveEvent', {
+      title: $('f_title').value.trim(),
+      startsAt: new Date(when).toISOString(),
+      price: $('f_price').value.trim(),
+      limit: parseInt($('f_limit').value, 10)
+    });
+    $('savemsg').textContent = `Saved. Maximum attendance is ${$('f_limit').value}.`;
+    formPrefilled = false;
+    await load();
+  } catch (e) {
+    $('savemsg').textContent = e.message;
+  }
+};
+
 // Two taps so an accidental click cannot clear the poll.
-let armed = false;
 $('newpoll').onclick = async () => {
   const b = $('newpoll');
   if (!armed) {
@@ -367,7 +334,9 @@ $('newpoll').onclick = async () => {
   await load();
 };
 
-window.addEventListener('hashchange', () => { if (state) render(); });
+window.addEventListener('hashchange', load);
+setInterval(() => { if (location.hash !== '#admin') load(); }, 15000);
+load();
 </script>
 </body>
 </html>
