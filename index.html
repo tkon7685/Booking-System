@@ -35,6 +35,11 @@ li:last-child{border-bottom:0}
 summary.sumh{font-size:17px;font-weight:600;cursor:pointer;padding:2px 0}
 nav{font-size:14px;margin-bottom:12px}
 nav a{color:var(--acc);margin-right:12px}
+.bar{height:12px;border-radius:99px;background:#8883;overflow:hidden;margin:8px 0 4px}
+#barfill{height:100%;width:0;background:var(--acc);border-radius:99px;transition:width .4s,background .4s}
+#barfill.full{background:var(--warn)}
+#where a,#cal a{color:var(--acc);font-weight:600;text-decoration:none}
+code{word-break:break-all}
 #sprites{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
 .sprite{position:absolute;left:0;top:0;text-align:center;pointer-events:auto;cursor:pointer;user-select:none;will-change:transform}
 .sprite .face{display:block;font-size:30px;line-height:1;filter:drop-shadow(0 2px 2px #0006);animation:bob .5s ease-in-out infinite}
@@ -49,17 +54,35 @@ nav a{color:var(--acc);margin-right:12px}
   <div id="loading" class="mut">Loading…</div>
   <div id="err" class="card err hidden"></div>
 
+  <!-- Facebook login -->
+  <section id="login" class="card hidden">
+    <h1>Session booking</h1>
+    <p>Log in with Facebook to see the session and join the list.</p>
+    <button id="fbbtn">Log in with Facebook</button>
+    <div id="loginerr" class="err"></div>
+  </section>
+
+  <!-- Waiting for the organiser to approve -->
+  <section id="pending" class="card hidden">
+    <h2 style="margin-top:0">Waiting for approval</h2>
+    <p id="pendingtext"></p>
+    <p class="mut">Send the organiser this ID so they can approve you: <code id="myid"></code></p>
+    <button id="logout1" class="secondary">Log out</button>
+  </section>
+
   <!-- Voting view -->
   <div id="votes" class="hidden">
+    <nav><span id="hello" class="mut"></span> <a href="#" id="logout2">Log out</a></nav>
     <section class="hero">
       <h1 id="title">Session</h1>
       <div id="when"></div>
+      <div id="where"></div>
+      <div id="cal"></div>
     </section>
 
     <section class="card">
       <div id="count" style="font-weight:600"></div>
-      <label class="mut" for="name">Your name</label>
-      <input id="name" maxlength="40" placeholder="e.g. Sam">
+      <div class="bar"><div id="barfill"></div></div>
       <button id="vote">I'm in</button>
       <div id="mystatus" class="mut" style="margin-top:10px"></div>
       <div id="plusbox" class="hidden" style="margin-top:14px"></div>
@@ -87,58 +110,61 @@ nav a{color:var(--acc);margin-right:12px}
   <div id="admin" class="hidden">
     <nav><a href="#">Voting page</a></nav>
     <h1>Organiser</h1>
+    <div class="mut" id="summary"></div>
 
-    <section id="keybox" class="card hidden">
-      <label class="mut" for="key">Organiser key</label>
-      <input id="key" type="password">
-      <button id="unlock">Unlock</button>
-      <div id="keymsg" class="err"></div>
+    <h2>Session setup</h2>
+    <section class="card">
+      <label class="mut" for="f_title">Session title</label>
+      <input id="f_title">
+      <label class="mut" for="f_when">Date and time</label>
+      <input id="f_when" type="datetime-local">
+      <label class="mut" for="f_location">Location (address or map link)</label>
+      <input id="f_location" placeholder="e.g. Centennial Park Tennis Courts">
+      <label class="mut" for="f_limit">Maximum attendance (seats)</label>
+      <input id="f_limit" type="number" min="1" max="500" value="10">
+      <button id="save">Save session</button>
+      <div id="savemsg" class="mut" style="margin-top:8px"></div>
     </section>
 
-    <div id="panel" class="hidden">
-      <div class="mut" id="summary"></div>
-
-      <h2>Session setup</h2>
-      <section class="card">
-        <label class="mut" for="f_title">Session title</label>
-        <input id="f_title">
-        <label class="mut" for="f_when">Date and time</label>
-        <input id="f_when" type="datetime-local">
-        <label class="mut" for="f_limit">Maximum attendance (seats)</label>
-        <input id="f_limit" type="number" min="1" max="500" value="10">
-        <button id="save">Save session</button>
-        <div id="savemsg" class="mut" style="margin-top:8px"></div>
-      </section>
-
-      <h2>Manage the list</h2>
-      <div class="card"><ul id="manage"></ul></div>
-
-      <h2>Payments</h2>
-      <div class="card">
-        <ul id="payers"></ul>
-        <div id="paysum" class="mut" style="margin-top:8px"></div>
-      </div>
-
-      <h2>Past polls</h2>
-      <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
-
-      <h2>New poll</h2>
-      <button id="newpoll" class="secondary">New poll</button>
-      <div id="ownmsg" class="mut" style="margin-top:6px"></div>
+    <h2>Members</h2>
+    <div class="card">
+      <div class="mut" style="margin-bottom:6px">Waiting for approval</div>
+      <ul id="pendingMembers"></ul>
+      <div class="mut" style="margin:14px 0 6px">Approved</div>
+      <ul id="approvedMembers"></ul>
     </div>
+
+    <h2>Manage the list</h2>
+    <div class="card"><ul id="manage"></ul></div>
+
+    <h2>Payments</h2>
+    <div class="card">
+      <ul id="payers"></ul>
+      <div id="paysum" class="mut" style="margin-top:8px"></div>
+    </div>
+
+    <h2>Past polls</h2>
+    <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
+
+    <h2>New poll</h2>
+    <button id="newpoll" class="secondary">New poll</button>
+    <div id="ownmsg" class="mut" style="margin-top:6px"></div>
   </div>
 </main>
 
 <div id="sprites" aria-hidden="true"></div>
+<div id="fb-root"></div>
+<script async defer crossorigin="anonymous" src="https://connect.facebook.net/en_US/sdk.js"></script>
 
 <script>
-// ---- Set this to your Apps Script web app URL ----
+// ---- Set these two values ----
+const APP_ID = '1549658753652798';
 const API_URL = 'https://script.google.com/macros/s/AKfycbysRqn8Xc8YA9DFxPCkBwiqccefppqyrRjTvZcWs6ALRqezrX4HmtmF5CPdm4cGYjSiag/exec';
-// ---------------------------------------------------
+// ------------------------------
 
 const MAX_PLUS = 5;
 const LATE_MS = 48 * 3600 * 1000;
-const BAND = 110; // sprites walk along the bottom 110px of the screen
+const BAND = 110;
 const PETS = ["🎾", "🏃", "🤾", "🏸", "🧢", "🦸", "🐯", "🦊", "🐸", "🐼"];
 
 const $ = id => document.getElementById(id);
@@ -149,24 +175,53 @@ const el = (tag, text, cls) => {
   return e;
 };
 
-// Each browser gets its own ID so it can change or remove only its own entries.
-let voterId = localStorage.getItem('bookingVoterId');
-if (!voterId) {
-  voterId = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-  localStorage.setItem('bookingVoterId', voterId);
+let token = null, state = null, formPrefilled = false, pollTimer = null, armed = false, pendingAction = null;
+
+// ---- Facebook login ----
+window.fbAsyncInit = function () {
+  FB.init({ appId: APP_ID, cookie: true, xfbml: false, version: 'v21.0' });
+  FB.getLoginStatus(r => {
+    if (r.status === 'connected') { token = r.authResponse.accessToken; start(); }
+    else showLogin();
+  });
+};
+$('fbbtn').onclick = () => {
+  FB.login(r => {
+    if (r.authResponse) { token = r.authResponse.accessToken; start(); }
+    else $('loginerr').textContent = 'Facebook login was cancelled.';
+  }, { scope: 'public_profile' });
+};
+function logout() {
+  FB.logout(() => { token = null; state = null; location.hash = ''; showLogin(); });
 }
-let adminKey = localStorage.getItem('bookingAdminKey') || '';
-let state = null, formPrefilled = false, armed = false, pendingAction = null;
+$('logout1').onclick = logout;
+$('logout2').onclick = e => { e.preventDefault(); logout(); };
+
+function showLogin() {
+  clearInterval(pollTimer);
+  $('loading').classList.add('hidden');
+  $('votes').classList.add('hidden');
+  $('admin').classList.add('hidden');
+  $('pending').classList.add('hidden');
+  $('login').classList.remove('hidden');
+}
 
 async function api(action, extra = {}) {
   const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, voterId, adminKey, ...extra })
+    body: JSON.stringify({ action, token, ...extra })
   });
   const data = await res.json();
   if (data.error) throw new Error(data.error);
   return data;
+}
+
+async function start() {
+  $('login').classList.add('hidden');
+  await load();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => { if (location.hash !== '#admin') load(); }, 15000);
 }
 
 async function load() {
@@ -176,6 +231,7 @@ async function load() {
     $('err').classList.add('hidden');
     render();
   } catch (e) {
+    if (/log in|expired|not for this/i.test(e.message)) { showLogin(); $('loginerr').textContent = e.message; return; }
     $('loading').classList.add('hidden');
     $('err').textContent = 'Could not load the booking: ' + e.message;
     $('err').classList.remove('hidden');
@@ -193,15 +249,24 @@ async function action(name, extra = {}) {
 
 function render() {
   const admin = location.hash === '#admin';
+  if (!state.me.approved) {
+    $('pending').classList.remove('hidden');
+    $('votes').classList.add('hidden');
+    $('admin').classList.add('hidden');
+    $('sprites').style.display = 'none';
+    $('pendingtext').textContent = `Thanks, ${state.me.name}. The organiser needs to approve you before you can see the list or join.`;
+    $('myid').textContent = state.me.id;
+    return;
+  }
+  $('pending').classList.add('hidden');
   $('votes').classList.toggle('hidden', admin);
   $('admin').classList.toggle('hidden', !admin);
   $('sprites').style.display = admin ? 'none' : '';
-  if (!state) return;
   if (admin) renderAdmin();
   else { renderVote(); syncSprites(); }
 }
 
-// Built-in confirmation box (window.confirm does not work on published pages).
+// ---- Built-in confirmation box ----
 function askConfirm(text, go) {
   pendingAction = go;
   $('confirmtext').textContent = text;
@@ -224,7 +289,6 @@ function sessionIsWithin48h() {
   return start > Date.now() && start - Date.now() < LATE_MS;
 }
 
-// Asks first when removing a confirmed place while nobody is on the waitlist.
 function removeWithCheck(isConfirmed, go) {
   if (isConfirmed && state.waitlist.length === 0) {
     const text = sessionIsWithin48h()
@@ -236,17 +300,87 @@ function removeWithCheck(isConfirmed, go) {
   go();
 }
 
+// ---- Calendar and location helpers ----
+function mapsUrl(loc) {
+  return /^https?:\/\//.test(loc) ? loc : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(loc);
+}
+function outlookUrl(ev) {
+  const s = new Date(ev.startsAt);
+  const e = new Date(s.getTime() + 2 * 3600 * 1000);
+  const p = new URLSearchParams({ subject: ev.title || 'Session', startdt: s.toISOString(), enddt: e.toISOString(), location: ev.location || '' });
+  return 'https://outlook.live.com/calendar/0/deeplink/compose?' + p.toString();
+}
+function calUrl(ev) {
+  const s = new Date(ev.startsAt);
+  const e = new Date(s.getTime() + 2 * 3600 * 1000);
+  const f = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const p = new URLSearchParams({ action: 'TEMPLATE', text: ev.title || 'Session', dates: f(s) + '/' + f(e), details: 'Booked through the session page', location: ev.location || '' });
+  return 'https://calendar.google.com/calendar/render?' + p.toString();
+}
+function icsText(ev) {
+  const s = new Date(ev.startsAt);
+  const e = new Date(s.getTime() + 2 * 3600 * 1000);
+  const f = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const esc = t => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Session booking//EN', 'BEGIN:VEVENT',
+    'UID:' + Date.now() + '@session-booking',
+    'DTSTAMP:' + f(new Date()),
+    'DTSTART:' + f(s),
+    'DTEND:' + f(e),
+    'SUMMARY:' + esc(ev.title || 'Session'),
+    ev.location ? 'LOCATION:' + esc(ev.location) : '',
+    'END:VEVENT', 'END:VCALENDAR'
+  ].filter(Boolean).join('\r\n');
+}
+function icsHref(ev) {
+  return URL.createObjectURL(new Blob([icsText(ev)], { type: 'text/calendar;charset=utf-8' }));
+}
+
+// ---- Voting view ----
 function renderVote() {
   const ev = state.event || {};
   const mine = state.mine;
   const going = mine && mine.status === 'going';
+  $('hello').textContent = `Signed in as ${state.me.name}`;
   $('title').textContent = ev.title || 'Session';
   $('when').textContent = ev.startsAt
     ? new Date(ev.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
     : 'No date set yet';
   $('count').textContent = `${state.used} of ${state.limit} seats taken` + (state.waitlist.length ? ` · ${state.waitlist.length} waiting` : '');
 
-  if (!$('name').value && mine && mine.name) $('name').value = mine.name;
+  const pct = state.limit ? Math.min(100, state.used / state.limit * 100) : 0;
+  $('barfill').style.width = pct + '%';
+  $('barfill').classList.toggle('full', state.used >= state.limit);
+
+  const w = $('where');
+  w.replaceChildren();
+  if (!ev.location) w.append(el('span', '📍 Location to be confirmed', 'mut'));
+  if (ev.location) {
+    const a = document.createElement('a');
+    a.textContent = '📍 ' + ev.location;
+    a.href = mapsUrl(ev.location);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    w.append(a);
+  }
+  const c = $('cal');
+  c.replaceChildren();
+  if (ev.startsAt) {
+    [
+      ['📅 Google Calendar', calUrl(ev), false],
+      ['📅 Outlook', outlookUrl(ev), false],
+      ['📅 Apple / other (.ics)', null, true]
+    ].forEach(([text, href, isIcs], i) => {
+      if (i) c.append(' · ');
+      const a = document.createElement('a');
+      a.textContent = text;
+      if (isIcs) { a.href = icsHref(ev); a.download = 'session.ics'; }
+      else { a.href = href; a.target = '_blank'; a.rel = 'noopener'; }
+      c.append(a);
+    });
+  }
+
   $('vote').textContent = going ? 'Remove my vote' : "I'm in";
   $('vote').className = going ? 'danger' : '';
 
@@ -255,7 +389,6 @@ function renderVote() {
   else if (going && state.waitlist.some(p => p.you)) status = `You're on the waitlist (number ${state.waitlist.findIndex(p => p.you) + 1}). You move up automatically if seats free up.`;
   $('mystatus').textContent = status;
 
-  // Late-cancellation messages only show within 48 hours of the session.
   const within = sessionIsWithin48h();
   const mineIn = state.confirmed.some(p => p.you);
   const warn = !state.owes && within && mineIn && state.waitlist.length === 0;
@@ -296,7 +429,7 @@ function renderPlus(going) {
     const ul = el('ul');
     plus.forEach(p => {
       const li = el('li');
-      li.append(el('span', `${state.mine.name} +1`));
+      li.append(el('span', `${state.me.name} +1`));
       const b = el('button', 'Remove', 'secondary small');
       b.onclick = () => removeWithCheck(p.confirmed, () => action('removePlus', { slot: p.slot }));
       li.append(b);
@@ -313,13 +446,8 @@ function renderPlus(going) {
 
 $('vote').onclick = async () => {
   const going = !(state.mine && state.mine.status === 'going');
-  const name = $('name').value.trim();
-  if (going) {
-    if (!name) { $('mystatus').textContent = 'Type your name first.'; return; }
-    await action('setSelf', { going: true, name });
-  } else {
-    removeWithCheck(!!(state.mine && state.mine.confirmed), () => action('setSelf', { going: false }));
-  }
+  if (going) await action('setSelf', { going: true });
+  else removeWithCheck(!!(state.mine && state.mine.confirmed), () => action('setSelf', { going: false }));
 };
 
 // ---- Walking sprites: one per confirmed attendee (and +1), tap to hop ----
@@ -386,20 +514,18 @@ requestAnimationFrame(tickSprites);
 
 // ---- Organiser view ----
 function renderAdmin() {
-  const isAdmin = !!state.me.admin;
-  $('keybox').classList.toggle('hidden', isAdmin);
-  $('panel').classList.toggle('hidden', !isAdmin);
-  if (!isAdmin) {
-    if (adminKey) $('keymsg').textContent = 'That key did not match. Try again.';
+  if (!state.me.admin) {
+    $('admin').innerHTML = '';
+    $('admin').append(el('div', 'Only the organiser can use this page.', 'card'));
     return;
   }
-  $('keymsg').textContent = '';
   $('summary').textContent = `${state.used} of ${state.limit} seats confirmed` + (state.waitlist.length ? ` · ${state.waitlist.length} waiting` : '');
 
   if (!formPrefilled && state.event) {
     formPrefilled = true;
     const ev = state.event;
     $('f_title').value = ev.title || '';
+    $('f_location').value = ev.location || '';
     $('f_limit').value = state.limit;
     if (ev.startsAt) {
       const d = new Date(ev.startsAt);
@@ -407,6 +533,50 @@ function renderAdmin() {
     }
   }
 
+  // Members waiting for approval: type the group name and approve
+  const pend = $('pendingMembers');
+  pend.replaceChildren();
+  const waiting = (state.members || []).filter(m => !m.approved);
+  if (!waiting.length) pend.append(el('li', 'No one waiting', 'mut'));
+  waiting.forEach(m => {
+    const li = el('li');
+    const input = document.createElement('input');
+    input.value = m.name || '';
+    input.placeholder = 'Name in the group';
+    input.style.width = '55%';
+    input.style.margin = '0';
+    const btn = el('button', 'Approve', 'small');
+    btn.onclick = () => action('approve', { target: m.id, approved: true, name: input.value.trim() });
+    li.append(input, btn);
+    pend.append(li);
+  });
+
+  // Approved members: remove access (two taps)
+  const appr = $('approvedMembers');
+  appr.replaceChildren();
+  const approved = (state.members || []).filter(m => m.approved);
+  if (!approved.length) appr.append(el('li', 'No one yet', 'mut'));
+  approved.forEach(m => {
+    const li = el('li');
+    li.append(el('span', m.name || 'Someone'));
+    if (m.id !== state.me.id) {
+      const b = el('button', 'Remove access', 'secondary small');
+      b.onclick = () => {
+        if (b.dataset.armed !== '1') {
+          b.dataset.armed = '1';
+          b.textContent = 'Tap to confirm';
+          b.className = 'danger small';
+          setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Remove access'; b.className = 'secondary small'; } }, 4000);
+          return;
+        }
+        action('approve', { target: m.id, approved: false });
+      };
+      li.append(b);
+    }
+    appr.append(li);
+  });
+
+  // Manage the list
   const manage = $('manage');
   manage.replaceChildren();
   const onList = state.onList || [];
@@ -415,7 +585,7 @@ function renderAdmin() {
     const li = el('li');
     li.append(el('span', `${p.name} · ${p.where}`));
     const b = el('button', 'Remove', 'secondary small');
-    b.onclick = async () => {
+    b.onclick = () => {
       if (b.dataset.armed !== '1') {
         b.dataset.armed = '1';
         b.textContent = 'Tap to confirm';
@@ -423,13 +593,13 @@ function renderAdmin() {
         setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Remove'; b.className = 'secondary small'; } }, 4000);
         return;
       }
-      await api('adminRemove', { target: p.id });
-      await load();
+      action('adminRemove', { target: p.id });
     };
     li.append(b);
     manage.append(li);
   });
 
+  // Payments
   const ul = $('payers');
   ul.replaceChildren();
   const payers = state.payers || [];
@@ -441,7 +611,7 @@ function renderAdmin() {
     cb.style.width = 'auto';
     cb.style.margin = '0';
     cb.checked = !!p.paid;
-    cb.onchange = async () => { await api('setPaid', { target: p.id, paid: cb.checked }); await load(); };
+    cb.onchange = () => action('setPaid', { target: p.id, paid: cb.checked });
     const lab = el('label', null, 'row');
     lab.append(cb, el('span', `${p.name} · ${p.why}`));
     const li = el('li');
@@ -451,6 +621,7 @@ function renderAdmin() {
   });
   $('paysum').textContent = `${paid} of ${payers.length} paid`;
 
+  // Past polls
   const arch = $('archive');
   arch.replaceChildren();
   const archive = state.archive || [];
@@ -476,12 +647,6 @@ function renderAdmin() {
   });
 }
 
-$('unlock').onclick = async () => {
-  adminKey = $('key').value.trim();
-  localStorage.setItem('bookingAdminKey', adminKey);
-  await load();
-};
-
 $('save').onclick = async () => {
   const when = $('f_when').value;
   if (!when) { $('savemsg').textContent = 'Pick a date and time.'; return; }
@@ -489,6 +654,7 @@ $('save').onclick = async () => {
     await api('saveEvent', {
       title: $('f_title').value.trim(),
       startsAt: new Date(when).toISOString(),
+      location: $('f_location').value.trim(),
       limit: parseInt($('f_limit').value, 10)
     });
     $('savemsg').textContent = `Saved. Maximum attendance is ${$('f_limit').value}.`;
@@ -499,7 +665,6 @@ $('save').onclick = async () => {
   }
 };
 
-// Two taps so an accidental click cannot clear the poll.
 $('newpoll').onclick = async () => {
   const b = $('newpoll');
   if (!armed) {
@@ -518,9 +683,7 @@ $('newpoll').onclick = async () => {
   await load();
 };
 
-window.addEventListener('hashchange', load);
-setInterval(() => { if (location.hash !== '#admin') load(); }, 15000);
-load();
+window.addEventListener('hashchange', () => { if (state) render(); });
 </script>
 </body>
 </html>
