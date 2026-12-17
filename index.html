@@ -346,7 +346,7 @@ function renderVote() {
     [
       ['📅 Google Calendar', calUrl(ev), false],
       ['📅 Outlook', outlookUrl(ev), false],
-      ['📅 Apple / other (.ics)', null, true]
+      ['📅 Apple (.ics)', null, true]
     ].forEach(([text, href, isIcs], i) => {
       if (i) c.append(' · ');
       const a = document.createElement('a');
