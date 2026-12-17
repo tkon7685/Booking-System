@@ -1,19 +1,18 @@
-// Booking API with Facebook sign-in. Paste into Extensions > Apps Script in your Google Sheet.
+// Booking API. Paste into Extensions > Apps Script in your Google Sheet.
 //
-// Required sheets (exact names, headers in row 1). Format fbId columns as Plain text first.
+// Required sheets (exact names, headers in row 1):
 //   Settings: key | value
-//   Members:  fbId | name | approved
 //   Votes:    voterId | name | parent | status | at | lateCancel | lateSeats | paid
+//             (older sheets may also have a "seats" column; it is ignored)
 //   Archive:  archivedAt | data
 //
-// Script properties (Project Settings > Script properties > Add property):
-//   ADMIN_FB_ID   your Facebook user ID (the page shows it to you when you log in)
-//   FB_APP_ID     your Facebook App ID (recommended)
-//   FB_APP_SECRET your Facebook App Secret (recommended; keep it private)
+// Organiser key: Project Settings (gear) > Script properties > Add property
+// Name: ADMIN_KEY   Value: a long secret phrase you choose.
 
 const CONFIG = {
   DEFAULT_LIMIT: 10,   // maximum queue places (each person and each +1 takes one)
-  MAX_PLUS_ONES: 5
+  MAX_PLUS_ONES: 5,
+  MAX_NAME_LENGTH: 40
 };
 const LATE_MS = 48 * 3600 * 1000;
 
@@ -27,8 +26,7 @@ function doPost(e) {
   try {
     lock.waitLock(20000);
     try {
-      const req = JSON.parse(e.postData.contents);
-      out = route(req, verifyFacebook(req.token));
+      out = route(JSON.parse(e.postData.contents));
     } finally {
       lock.releaseLock();
     }
@@ -38,48 +36,20 @@ function doPost(e) {
   return json(out);
 }
 
-// Checks the Facebook login. If FB_APP_ID and FB_APP_SECRET are set, also checks the login was made for this app.
-function verifyFacebook(token) {
-  if (!token) throw new Error('Please log in with Facebook.');
-  const r = UrlFetchApp.fetch(
-    'https://graph.facebook.com/me?fields=id,name&access_token=' + encodeURIComponent(token),
-    { muteHttpExceptions: true }
-  );
-  const d = JSON.parse(r.getContentText());
-  if (!d.id) throw new Error('Facebook sign-in expired. Please log in again.');
-
-  const props = PropertiesService.getScriptProperties();
-  const appId = props.getProperty('FB_APP_ID');
-  const secret = props.getProperty('FB_APP_SECRET');
-  if (appId && secret) {
-    const dt = JSON.parse(UrlFetchApp.fetch(
-      'https://graph.facebook.com/debug_token?input_token=' + encodeURIComponent(token) +
-      '&access_token=' + encodeURIComponent(appId + '|' + secret),
-      { muteHttpExceptions: true }
-    ).getContentText());
-    if (!dt.data || !dt.data.is_valid || String(dt.data.app_id) !== String(appId)) {
-      throw new Error('This Facebook login is not for this booking app.');
-    }
-  }
-  return { id: String(d.id), name: d.name || 'Someone' };
-}
-
-function route(req, fb) {
-  const isAdmin = fb.id === PropertiesService.getScriptProperties().getProperty('ADMIN_FB_ID');
-  const member = getMember(fb.id, fb.name, isAdmin);
-  const voter = fb.id;
-  const approved = isTrue(member.approved);
+function route(req) {
+  const isAdmin = checkAdmin(req.adminKey);
+  const voter = String(req.voterId || '');
   switch (req.action) {
     case 'state':
-      return state(voter, member, isAdmin, fb);
+      return state(voter, isAdmin);
     case 'setSelf':
-      requireApproved(approved);
-      return setSelf(req, voter, member);
+      requireVoter(voter);
+      return setSelf(req, voter);
     case 'addPlus':
-      requireApproved(approved);
-      return addPlus(voter, member);
+      requireVoter(voter);
+      return addPlus(voter);
     case 'removePlus':
-      requireApproved(approved);
+      requireVoter(voter);
       return removePlus(req, voter);
     case 'saveEvent':
       requireAdmin(isAdmin);
@@ -92,13 +62,9 @@ function route(req, fb) {
       requireAdmin(isAdmin);
       upsert('Votes', 'voterId', String(req.target), { status: 'out' });
       return { ok: true };
-    case 'approve': {
+    case 'adminRename':
       requireAdmin(isAdmin);
-      const patch = { approved: !!req.approved };
-      if (req.name) patch.name = String(req.name).trim().slice(0, 40);
-      upsert('Members', 'fbId', String(req.target), patch);
-      return { ok: true };
-    }
+      return adminRename(req);
     case 'newPoll':
       requireAdmin(isAdmin);
       return newPoll();
@@ -107,15 +73,9 @@ function route(req, fb) {
   }
 }
 
-// Returns the member row. The first login creates a pending row for the organiser to approve.
-function getMember(id, name, isAdmin) {
-  const found = rows('Members').find(r => String(r.fbId) === id);
-  if (found) {
-    if (isAdmin && !isTrue(found.approved)) upsert('Members', 'fbId', id, { approved: true });
-    return Object.assign({}, found, { approved: isAdmin || isTrue(found.approved) });
-  }
-  upsert('Members', 'fbId', id, { fbId: id, name: name, approved: isAdmin });
-  return { fbId: id, name: name, approved: isAdmin };
+function checkAdmin(key) {
+  const real = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
+  return !!real && String(key || '') === real;
 }
 
 // Every queue entry (a person or a +1) takes one place, in the order it was added.
@@ -130,15 +90,9 @@ function labelOf(v) {
   return v.parent ? `${v.name || 'Someone'} +1` : (v.name || 'Someone');
 }
 
-function state(voter, member, isAdmin, fb) {
+function state(voter, isAdmin) {
   const ev = getEvent();
   const N = limitOf(ev);
-  const me = { id: voter, name: member.name || fb.name, approved: isTrue(member.approved), admin: isAdmin };
-
-  if (!me.approved) {
-    return { me: me, event: ev ? { title: ev.title, startsAt: ev.startsAt } : null, limit: N };
-  }
-
   const votes = rows('Votes');
   const lay = layout(N, votes);
   const mine = votes.find(v => String(v.voterId) === voter);
@@ -154,12 +108,13 @@ function state(voter, member, isAdmin, fb) {
   });
 
   const out = {
-    me: me,
+    me: { admin: isAdmin },
     event: ev,
     limit: N,
     used: lay.used,
     confirmed: lay.confirmed.map(pub),
     waitlist: lay.waitlist.map(pub),
+    names: getNames(),
     owes: myRows.some(v => isTrue(v.lateCancel) && !isTrue(v.paid)),
     mine: mine && mine.status ? {
       status: mine.status,
@@ -171,7 +126,6 @@ function state(voter, member, isAdmin, fb) {
   };
 
   if (isAdmin) {
-    out.members = rows('Members').map(m => ({ id: String(m.fbId), name: m.name || '', approved: isTrue(m.approved) }));
     out.onList = [
       ...lay.confirmed.map(v => ({ id: String(v.voterId), name: labelOf(v), where: 'Attending' })),
       ...lay.waitlist.map(v => ({ id: String(v.voterId), name: labelOf(v), where: 'Waitlist' }))
@@ -190,14 +144,33 @@ function state(voter, member, isAdmin, fb) {
 }
 
 // Joining or leaving yourself. Your +1s are not affected by this.
-function setSelf(req, voter, member) {
+// A name is chosen once and then locked for this poll. If the session has a group list,
+// the name must match one on it, and nobody else can already be using it.
+function setSelf(req, voter) {
+  const ev = getEvent();
   const votes = rows('Votes');
   const mine = votes.find(v => String(v.voterId) === voter);
+
   if (req.going) {
     const keepPlace = mine && mine.status === 'going';
+    let name = mine && mine.name ? mine.name : '';
+    if (!name) {
+      const typed = String(req.name || '').trim().slice(0, CONFIG.MAX_NAME_LENGTH);
+      const roster = getNames();
+      if (roster.length) {
+        name = roster.find(n => n.toLowerCase() === typed.toLowerCase()) || '';
+        if (!name) throw new Error('Pick your name from the suggestions.');
+        const taken = votes.some(v => v.status === 'going' && !v.parent && String(v.voterId) !== voter &&
+          String(v.name).toLowerCase() === name.toLowerCase());
+        if (taken) throw new Error('That name has already joined.');
+      } else {
+        name = typed;
+      }
+      if (!name) throw new Error('Type your name first.');
+    }
     upsert('Votes', 'voterId', voter, {
       voterId: voter,
-      name: member.name,
+      name: name,
       parent: '',
       status: 'going',
       at: keepPlace ? mine.at : Date.now(),
@@ -205,13 +178,13 @@ function setSelf(req, voter, member) {
       paid: mine ? isTrue(mine.paid) : false
     });
   } else if (mine && mine.status === 'going') {
-    cancelRows([mine], votes, getEvent());
+    cancelRows([mine], votes, ev);
   }
   return { ok: true };
 }
 
 // Adds one +1 to the end of the queue. It takes the first free +1 slot.
-function addPlus(voter, member) {
+function addPlus(voter) {
   const votes = rows('Votes');
   const mine = votes.find(v => String(v.voterId) === voter);
   if (!mine || mine.status !== 'going') throw new Error('Join the list yourself before adding a +1.');
@@ -224,7 +197,7 @@ function addPlus(voter, member) {
   const g = votes.find(v => String(v.voterId) === gid);
   upsert('Votes', 'voterId', gid, {
     voterId: gid,
-    name: member.name,
+    name: mine.name,
     parent: voter,
     status: 'going',
     at: Date.now(),
@@ -259,18 +232,36 @@ function cancelRows(list, votes, ev) {
   });
 }
 
+// Organiser renames a person. Their +1s are renamed too. If a +1 is chosen, its owner is renamed.
+function adminRename(req) {
+  const name = String(req.name || '').trim().slice(0, CONFIG.MAX_NAME_LENGTH);
+  if (!name) throw new Error('Type a name first.');
+  const votes = rows('Votes');
+  const target = String(req.target);
+  const ownerId = (votes.find(v => String(v.voterId) === target) || {}).parent || target;
+  votes
+    .filter(v => String(v.voterId) === ownerId || String(v.parent) === ownerId)
+    .forEach(v => upsert('Votes', 'voterId', String(v.voterId), { name: name }));
+  return { ok: true };
+}
+
 function saveEvent(req) {
+  const roster = Array.isArray(req.roster)
+    ? req.roster.map(n => String(n).trim().slice(0, CONFIG.MAX_NAME_LENGTH)).filter(Boolean)
+    : [];
   const ev = {
     title: req.title || 'Session',
     startsAt: req.startsAt || '',
+    price: req.price || '',
     location: req.location || '',
     limit: Math.max(1, parseInt(req.limit, 10) || CONFIG.DEFAULT_LIMIT)
   };
   upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(ev) });
+  if (Array.isArray(req.roster)) saveNames(roster);
   return { ok: true };
 }
 
-// Saves the current poll to Archive, then clears the votes. Members and their approval stay.
+// Saves the current poll to Archive, then clears the votes. Settings (including the group list) are kept.
 function newPoll() {
   const ev = getEvent();
   const votes = rows('Votes');
@@ -301,6 +292,30 @@ function newPoll() {
 }
 
 // ---------- helpers ----------
+
+// The group names come from the Names tab (one name per row, header "name" in A1).
+// If that tab is missing or empty, names saved in older versions of the session are used.
+function getNames() {
+  let list = [];
+  try {
+    list = rows('Names').map(r => String(r.name || '').trim()).filter(Boolean);
+  } catch (e) {
+    list = [];
+  }
+  if (!list.length) {
+    const ev = getEvent();
+    if (ev && Array.isArray(ev.roster)) list = ev.roster.map(n => String(n).trim()).filter(Boolean);
+  }
+  return list;
+}
+
+// Replaces everything in the Names tab with the list the organiser entered.
+function saveNames(list) {
+  const s = sheet('Names');
+  const last = s.getLastRow();
+  if (last > 1) s.getRange(2, 1, last - 1, 1).clearContent();
+  if (list.length) s.getRange(2, 1, list.length, 1).setValues(list.map(n => [n]));
+}
 
 function slotOf(voterId) {
   return parseInt(String(voterId).split('-p').pop(), 10);
@@ -356,11 +371,11 @@ function safeParse(s) {
 }
 
 function requireAdmin(isAdmin) {
-  if (!isAdmin) throw new Error('Organiser only.');
+  if (!isAdmin) throw new Error('Organiser key not recognised.');
 }
 
-function requireApproved(approved) {
-  if (!approved) throw new Error('The organiser still needs to approve you.');
+function requireVoter(voter) {
+  if (!voter) throw new Error('Your browser needs to reload before you can vote.');
 }
 
 function json(o) {
