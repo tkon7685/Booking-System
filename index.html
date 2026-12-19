@@ -150,9 +150,6 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
         <div id="weekmsg" class="mut" style="margin-top:8px"></div>
         <label class="mut" for="chatmsg" style="margin-top:12px">Message for the group chat</label>
         <textarea id="chatmsg" rows="3" style="margin-top:4px"></textarea>
-        <button id="copychat" class="secondary">Copy message</button>
-        <button id="fbshare" class="secondary">Share to Facebook</button>
-        <div id="chatnote" class="mut" style="margin-top:8px"></div>
       </section>
       </details>
 
@@ -700,7 +697,7 @@ function renderAdmin() {
     ul.append(li);
     if (p.paid) paid++;
   });
-  $('paysum').textContent = `${paid} of ${payers.length} paid`;
+  $('paysum').textContent = '$' + `${paid} of ${payers.length} paid`;
 
 
   // Past polls with payment tick boxes for each person
@@ -770,25 +767,6 @@ function fillChatMessage() {
   box.value = 'Hi all, poll for next weeks session is out. Register using this link: ' + location.href.split('#')[0];
   box.dataset.filled = '1';
 }
-
-$('copychat').onclick = async () => {
-  const box = $('chatmsg');
-  try {
-    await navigator.clipboard.writeText(box.value);
-    $('chatnote').textContent = 'Copied.';
-  } catch (e) {
-    box.focus();
-    box.select();
-    const ok = document.execCommand('copy');
-    $('chatnote').textContent = ok ? 'Copied.' : 'Copy did not work. Select the text above and copy it by hand.';
-  }
-};
-
-// Opens Facebook's share window with the booking page link.
-$('fbshare').onclick = () => {
-  const link = location.href.split('#')[0];
-  window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(link), '_blank', 'noopener');
-};
 
 $('unlock').onclick = async () => {
   adminKey = $('key').value.trim();
