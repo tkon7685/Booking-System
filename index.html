@@ -23,10 +23,7 @@ button{font:inherit;border:0;border-radius:12px;padding:12px 16px;cursor:pointer
 button.secondary{background:transparent;color:var(--fg);border:1px solid #8886}
 button.danger{background:var(--bad)}
 button.small{width:auto;margin:0;padding:6px 12px}
-button.tab{width:auto;margin:0;flex:0 0 auto;padding:8px 14px;border-radius:99px;background:var(--card);color:var(--fg);border:1px solid #8884}
-button.tab.on{background:var(--acc);color:#fff;border-color:transparent}
 button:disabled{opacity:.5}
-.tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px}
 ul{list-style:none;padding:0;margin:0}
 li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #8883;gap:8px;flex-wrap:wrap}
 li:last-child{border-bottom:0}
@@ -42,7 +39,7 @@ nav a{color:var(--acc);margin-right:12px}
 #barfill.full{background:var(--warn)}
 #where a,#cal a{color:var(--acc);font-weight:600;text-decoration:none}
 .rn{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid #8884;background:var(--bg);color:var(--fg)}
-#sprites{position:relative;height:190px;margin-top:14px;overflow:hidden;pointer-events:none;z-index:1}
+#sprites{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
 .sprite{position:absolute;left:0;top:0;text-align:center;pointer-events:auto;cursor:pointer;user-select:none;will-change:transform}
 .sprite .face{display:block;font-size:30px;line-height:1;filter:drop-shadow(0 2px 2px #0006);animation:bob .5s ease-in-out infinite}
 .sprite.jump .face{animation:hop .5s ease-out}
@@ -59,9 +56,6 @@ nav a{color:var(--acc);margin-right:12px}
 <main>
   <div id="loading" class="mut">Loading…</div>
   <div id="err" class="card hidden" style="color:var(--bad)"></div>
-
-  <!-- One tab per open poll, labelled with its date -->
-  <nav id="tabs" class="tabs"></nav>
 
   <!-- Voting view -->
   <div id="votes" class="hidden">
@@ -99,9 +93,6 @@ nav a{color:var(--acc);margin-right:12px}
       <summary class="sumh">Waitlist <span id="waitcount" class="mut"></span></summary>
       <ul id="waitlist" style="margin-top:8px"></ul>
     </details>
-
-    <!-- Pong game, below the waitlist -->
-    <div id="sprites" aria-hidden="true"></div>
   </div>
 
   <!-- Organiser view (#admin) -->
@@ -119,13 +110,7 @@ nav a{color:var(--acc);margin-right:12px}
     <div id="panel" class="hidden">
       <div class="mut" id="summary"></div>
 
-      <h2>Polls</h2>
-      <section class="card">
-        <button id="addpoll">Add a new poll</button>
-        <div class="mut" style="margin-top:6px">The new poll copies the title, location and maximum attendance from the one shown above. Set its date below.</div>
-      </section>
-
-      <h2>Selected poll</h2>
+      <h2>Session setup</h2>
       <section class="card">
         <label class="mut" for="f_title">Session title</label>
         <input id="f_title">
@@ -135,18 +120,10 @@ nav a{color:var(--acc);margin-right:12px}
         <input id="f_location" placeholder="e.g. Centennial Park Tennis Courts">
         <label class="mut" for="f_limit">Maximum attendance (seats)</label>
         <input id="f_limit" type="number" min="1" max="500" value="10">
-        <button id="save">Save poll</button>
-        <div id="savemsg" class="mut" style="margin-top:8px"></div>
-        <button id="archive" class="secondary" style="margin-top:14px">Archive this poll</button>
-        <div id="ownmsg" class="mut" style="margin-top:6px"></div>
-      </section>
-
-      <h2>Group names</h2>
-      <section class="card">
-        <label class="mut" for="f_roster">One name per line. People search for their name from this list.</label>
+        <label class="mut" for="f_roster">Group names (one per line). If you add names, people search for their name from this list.</label>
         <textarea id="f_roster" rows="6"></textarea>
-        <button id="savenames" class="secondary">Save names</button>
-        <div id="namemsg" class="mut" style="margin-top:8px"></div>
+        <button id="save">Save session</button>
+        <div id="savemsg" class="mut" style="margin-top:8px"></div>
       </section>
 
       <h2>Manage the list</h2>
@@ -159,10 +136,16 @@ nav a{color:var(--acc);margin-right:12px}
       </div>
 
       <h2>Past polls</h2>
-      <div class="card"><div id="archivelist" class="mut">No past polls saved yet.</div></div>
+      <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
+
+      <h2>New poll</h2>
+      <button id="newpoll" class="secondary">New poll</button>
+      <div id="ownmsg" class="mut" style="margin-top:6px"></div>
     </div>
   </div>
 </main>
+
+<div id="sprites" aria-hidden="true"></div>
 
 <script>
 // ---- Set this to your Apps Script web app URL ----
@@ -188,14 +171,13 @@ if (!voterId) {
   localStorage.setItem('bookingVoterId', voterId);
 }
 let adminKey = localStorage.getItem('bookingAdminKey') || '';
-let currentId = localStorage.getItem('bookingSession') || '';
-let state = null, formFor = null, namesLoaded = false, armed = false, pendingAction = null;
+let state = null, formPrefilled = false, armed = false, pendingAction = null;
 
 async function api(action, extra = {}) {
   const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, voterId, adminKey, session: currentId, ...extra })
+    body: JSON.stringify({ action, voterId, adminKey, ...extra })
   });
   const data = await res.json();
   if (data.error) throw new Error(data.error);
@@ -205,8 +187,6 @@ async function api(action, extra = {}) {
 async function load() {
   try {
     state = await api('state');
-    currentId = state.event ? state.event.id : '';
-    localStorage.setItem('bookingSession', currentId);
     $('loading').classList.add('hidden');
     $('err').classList.add('hidden');
     render();
@@ -226,33 +206,14 @@ async function action(name, extra = {}) {
   }
 }
 
-function tabLabel(s) {
-  return s.startsAt
-    ? new Date(s.startsAt).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
-    : 'Date to be set';
-}
-
-function renderTabs() {
-  const nav = $('tabs');
-  nav.replaceChildren();
-  const list = state.sessions || [];
-  if (!list.length) { nav.append(el('span', 'No polls open yet', 'mut')); return; }
-  list.forEach(s => {
-    const selected = state.event && state.event.id === s.id;
-    const b = el('button', tabLabel(s), 'tab' + (selected ? ' on' : ''));
-    b.onclick = () => { currentId = s.id; localStorage.setItem('bookingSession', currentId); load(); };
-    nav.append(b);
-  });
-}
-
 function render() {
-  if (!state) return;
-  renderTabs();
   const admin = location.hash === '#admin';
   $('votes').classList.toggle('hidden', admin);
   $('admin').classList.toggle('hidden', !admin);
+  $('sprites').style.display = admin ? 'none' : '';
+  if (!state) return;
   if (admin) renderAdmin();
-  else renderVote();
+  else { renderVote(); syncSprites(); }
 }
 
 // Built-in confirmation box (window.confirm does not work on published pages).
@@ -289,24 +250,20 @@ function removeWithCheck(isConfirmed, go) {
   go();
 }
 
-// ---- Searchable group names: suggestions appear only once the person starts typing ----
+// ---- Searchable group names ----
 function groupNames() {
   return state && Array.isArray(state.names) ? state.names : [];
 }
 
+// Shows matching group names as the person types. Names already on the list are hidden.
 function showSuggestions() {
   const roster = groupNames();
   const box = $('nameSug');
   box.replaceChildren();
+  if (!roster.length || (state && state.mine && state.mine.name)) { box.classList.add('hidden'); return; }
   const q = $('name').value.trim().toLowerCase();
-  if (!q || (state && state.mine && state.mine.name)) { box.classList.add('hidden'); return; }
-  box.classList.remove('hidden');
-  if (!roster.length) {
-    box.append(el('span', 'No group names have been added yet. Ask the organiser.', 'mut'));
-    return;
-  }
   const taken = new Set([...state.confirmed, ...state.waitlist].filter(p => !p.guest && !p.you).map(p => p.name.toLowerCase()));
-  const matches = roster.filter(n => !taken.has(n.toLowerCase()) && n.toLowerCase().includes(q)).slice(0, 6);
+  const matches = roster.filter(n => !taken.has(n.toLowerCase()) && (!q || n.toLowerCase().includes(q))).slice(0, 6);
   box.classList.toggle('hidden', matches.length === 0);
   matches.forEach(n => {
     const b = el('button', n, 'secondary small');
@@ -359,27 +316,9 @@ function icsHref(ev) {
 
 // ---- Voting view ----
 function renderVote() {
-  const ev = state.event;
+  const ev = state.event || {};
   const mine = state.mine;
   const going = mine && mine.status === 'going';
-
-  if (!ev) {
-    $('title').textContent = 'No poll open';
-    $('when').textContent = 'Ask the organiser to add one.';
-    $('where').replaceChildren();
-    $('cal').replaceChildren();
-    $('count').textContent = '';
-    $('barfill').style.width = '0%';
-    $('vote').disabled = true;
-    $('plusbox').classList.add('hidden');
-    $('notice').classList.add('hidden');
-    $('mystatus').textContent = '';
-    fillList('confirmed', [], 'No one yet');
-    fillList('waitlist', [], 'Nobody waiting');
-    return;
-  }
-  $('vote').disabled = false;
-
   $('title').textContent = ev.title || 'Session';
   $('when').textContent = ev.startsAt
     ? new Date(ev.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -421,7 +360,7 @@ function renderVote() {
   $('vote').textContent = going ? 'Remove my vote' : "I'm in";
   $('vote').className = going ? 'danger' : '';
 
-  // Once someone has a name for this poll, it is locked.
+  // Once someone has a name, it is locked for this poll.
   if (mine && mine.name) { $('name').value = mine.name; $('name').disabled = true; }
   else { $('name').disabled = false; }
   if (!$('nameSug').classList.contains('hidden')) showSuggestions();
@@ -446,7 +385,6 @@ function renderVote() {
   $('waitcount').textContent = `(${state.waitlist.length})`;
   fillList('confirmed', state.confirmed, 'No one yet');
   fillList('waitlist', state.waitlist, 'Nobody waiting');
-  syncSprites();
 }
 
 function fillList(id, arr, empty) {
@@ -494,27 +432,24 @@ $('vote').onclick = async () => {
   else removeWithCheck(!!(state.mine && state.mine.confirmed), () => action('setSelf', { going: false }));
 };
 
-// ---- Pong below the waitlist. Attendees sit at random spots on the court and the ball bounces off them. ----
+// ---- Pong along the bottom of the page. Attendees sit at random spots on the court and the ball bounces off them. ----
 const SW = 40, SH = 52, BALL = 14, PAD_W = 8, PAD_H = 56, PAD_SPEED = 3.3, LEFT_X = 8;
-const stage = $('sprites');
-const stageW = () => stage.clientWidth;
-const stageH = () => stage.clientHeight;
 const sprites = new Map();
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const petFor = key => PETS[[...key].reduce((a, c) => a + c.charCodeAt(0), 0) % PETS.length];
-const courtTop = () => 10;
-const courtBottom = () => stageH() - 10;
-const rightX = () => stageW() - LEFT_X - PAD_W;
+const courtTop = () => Math.max(0, innerHeight - 170);
+const courtBottom = () => innerHeight - 12;
+const rightX = () => innerWidth - LEFT_X - PAD_W;
 const ballEl = el('div', null, 'ball');
 const paddles = {
-  left: { el: el('div', null, 'paddle'), y: 60 },
-  right: { el: el('div', null, 'paddle'), y: 60 }
+  left: { el: el('div', null, 'paddle'), y: (courtTop() + courtBottom()) / 2 - PAD_H / 2 },
+  right: { el: el('div', null, 'paddle'), y: (courtTop() + courtBottom()) / 2 - PAD_H / 2 }
 };
-stage.append(ballEl, paddles.left.el, paddles.right.el);
+$('sprites').append(ballEl, paddles.left.el, paddles.right.el);
 let ball = null;
 
 function randomSpot() {
-  const minX = 70, maxX = Math.max(minX, stageW() - 70 - SW);
+  const minX = 70, maxX = Math.max(minX, innerWidth - 70 - SW);
   const minY = courtTop() + 16, maxY = Math.max(minY, courtBottom() - SH - 16);
   return { x: minX + Math.random() * (maxX - minX), y: minY + Math.random() * (maxY - minY) };
 }
@@ -525,12 +460,12 @@ function makeSprite(key, name) {
   const nm = el('span', name, 'nm');
   node.append(face, nm);
   node.onclick = () => { node.classList.remove('jump'); void node.offsetWidth; node.classList.add('jump'); };
-  stage.append(node);
+  $('sprites').append(node);
   const spot = randomSpot();
   return { el: node, face, nm, name, x: spot.x, y: spot.y, lastHit: 0 };
 }
 
-// One sprite per person on the attending list for the poll shown.
+// One sprite per person on the attending list (keyed by name and order, since the page does not hold IDs).
 function syncSprites() {
   const counts = {};
   const items = state.confirmed.map(p => {
@@ -551,7 +486,7 @@ function syncSprites() {
 
 function serve(dir) {
   ball = {
-    x: stageW() / 2 - BALL / 2,
+    x: innerWidth / 2 - BALL / 2,
     y: (courtTop() + courtBottom()) / 2,
     vx: dir * 4.5,
     vy: (Math.random() * 2 - 1) * 2.5
@@ -566,7 +501,7 @@ function reflect(p, dir) {
 
 function stepBall() {
   if (!ball) { serve(Math.random() < 0.5 ? -1 : 1); return; }
-  const top = courtTop(), bot = courtBottom(), W = stageW();
+  const top = courtTop(), bot = courtBottom(), W = innerWidth;
   ball.x += ball.vx;
   ball.y += ball.vy;
   if (ball.y < top) { ball.y = top; ball.vy = Math.abs(ball.vy); }
@@ -625,8 +560,7 @@ function placeAll() {
 }
 
 function tickSprites() {
-  // Only run while the voting view is on screen.
-  if (!reduceMotion && stage.offsetParent !== null && stageW() > 0) {
+  if (!reduceMotion) {
     stepBall();
     placeAll();
   }
@@ -644,27 +578,19 @@ function renderAdmin() {
     return;
   }
   $('keymsg').textContent = '';
-  $('summary').textContent = state.event
-    ? `${state.used} of ${state.limit} seats confirmed` + (state.waitlist.length ? ` · ${state.waitlist.length} waiting` : '')
-    : 'No poll is open. Add a new poll to start.';
+  $('summary').textContent = `${state.used} of ${state.limit} seats confirmed` + (state.waitlist.length ? ` · ${state.waitlist.length} waiting` : '');
 
-  // Fill the form once per poll, so typing is not overwritten.
-  if (state.event && formFor !== state.event.id) {
-    formFor = state.event.id;
+  if (!formPrefilled && state.event) {
+    formPrefilled = true;
     const ev = state.event;
     $('f_title').value = ev.title || '';
     $('f_location').value = ev.location || '';
-    $('f_limit').value = ev.limit;
+    $('f_roster').value = (state.names || []).join('\n');
+    $('f_limit').value = state.limit;
     if (ev.startsAt) {
       const d = new Date(ev.startsAt);
       $('f_when').value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    } else {
-      $('f_when').value = '';
     }
-  }
-  if (!namesLoaded) {
-    $('f_roster').value = groupNames().join('\n');
-    namesLoaded = true;
   }
 
   // Manage the list: rename or remove (two taps to remove)
@@ -730,8 +656,8 @@ function renderAdmin() {
   });
   $('paysum').textContent = `${paid} of ${payers.length} paid`;
 
-  // Past polls (all archived polls, newest first)
-  const arch = $('archivelist');
+  // Past polls
+  const arch = $('archive');
   arch.replaceChildren();
   const archive = state.archive || [];
   if (!archive.length) arch.textContent = 'No past polls saved yet.';
@@ -766,75 +692,45 @@ $('save').onclick = async () => {
   const when = $('f_when').value;
   if (!when) { $('savemsg').textContent = 'Pick a date and time.'; return; }
   try {
-    await api('saveSession', {
-      id: currentId || undefined,
+    await api('saveEvent', {
       title: $('f_title').value.trim(),
       startsAt: new Date(when).toISOString(),
       location: $('f_location').value.trim(),
+      roster: $('f_roster').value.split('\n').map(s => s.trim()).filter(Boolean),
       limit: parseInt($('f_limit').value, 10)
     });
-    $('savemsg').textContent = 'Saved.';
-    formFor = null;
+    $('savemsg').textContent = `Saved. Maximum attendance is ${$('f_limit').value}.`;
+    formPrefilled = false;
     await load();
   } catch (e) {
     $('savemsg').textContent = e.message;
   }
 };
 
-$('addpoll').onclick = async () => {
-  try {
-    const res = await api('saveSession', {
-      title: state.event ? state.event.title : 'Session',
-      location: state.event ? state.event.location : '',
-      limit: state.limit,
-      startsAt: ''
-    });
-    currentId = res.id;
-    localStorage.setItem('bookingSession', currentId);
-    formFor = null;
-    $('ownmsg').textContent = 'New poll added. Set its date and save.';
-    await load();
-  } catch (e) {
-    $('ownmsg').textContent = e.message;
-  }
-};
-
-$('savenames').onclick = async () => {
-  const names = $('f_roster').value.split('\n').map(s => s.trim()).filter(Boolean);
-  try {
-    await api('saveNames', { names });
-    $('namemsg').textContent = `Saved ${names.length} name${names.length === 1 ? '' : 's'}.`;
-    await load();
-  } catch (e) {
-    $('namemsg').textContent = e.message;
-  }
-};
-
-// Two taps so an accidental click cannot archive the poll.
-$('archive').onclick = async () => {
-  const b = $('archive');
-  if (!state.event) { $('ownmsg').textContent = 'No poll is open.'; return; }
+// Two taps so an accidental click cannot clear the poll.
+$('newpoll').onclick = async () => {
+  const b = $('newpoll');
   if (!armed) {
     armed = true;
-    b.textContent = 'Tap again to archive this poll';
+    b.textContent = 'Tap again to archive and clear votes';
     b.className = 'danger';
-    setTimeout(() => { armed = false; b.textContent = 'Archive this poll'; b.className = 'secondary'; }, 4000);
+    setTimeout(() => { armed = false; b.textContent = 'New poll'; b.className = 'secondary'; }, 4000);
     return;
   }
   armed = false;
-  b.textContent = 'Archive this poll'; b.className = 'secondary';
+  b.textContent = 'New poll'; b.className = 'secondary';
   try {
-    await api('archiveSession');
-    formFor = null;
-    currentId = '';
-    $('ownmsg').textContent = 'Poll archived.';
+    await api('newPoll');
+    formPrefilled = false;
+    $('f_when').value = '';
+    $('ownmsg').textContent = 'Old poll archived. Set the new date and save.';
     await load();
   } catch (e) {
     $('ownmsg').textContent = e.message;
   }
 };
 
-window.addEventListener('hashchange', () => { if (state) render(); });
+window.addEventListener('hashchange', load);
 setInterval(() => { if (location.hash !== '#admin') load(); }, 15000);
 load();
 </script>
