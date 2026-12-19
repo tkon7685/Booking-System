@@ -130,7 +130,8 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
     <div id="panel" class="hidden">
       <div class="mut" id="summary"></div>
 
-      <h2>Session setup</h2>
+      <details open>
+        <summary class="sumh">Session setup</summary>
       <section class="card">
         <label class="mut" for="f_title">Session title</label>
         <input id="f_title">
@@ -144,8 +145,34 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
         <button id="save">Save session</button>
         <div id="savemsg" class="mut" style="margin-top:8px"></div>
       </section>
+      </details>
 
-      <h2>Automatic next poll</h2>
+      <details open>
+        <summary class="sumh">Manage the list</summary>
+      <div class="card"><ul id="manage"></ul></div>
+      </details>
+
+      <details open>
+        <summary class="sumh">Payments</summary>
+      <div class="card">
+        <ul id="payers"></ul>
+        <div id="paysum" class="mut" style="margin-top:8px"></div>
+      </div>
+      </details>
+
+      <details open>
+        <summary class="sumh">Past polls</summary>
+      <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
+      </details>
+
+      <details open>
+        <summary class="sumh">New poll</summary>
+      <button id="newpoll" class="secondary">New poll</button>
+      <div id="ownmsg" class="mut" style="margin-top:6px"></div>
+      </details>
+
+      <details open>
+        <summary class="sumh">Automatic next poll</summary>
       <section class="card">
         <label class="row" style="margin-top:8px"><input id="rep_on" type="checkbox" style="width:auto;margin:0"> Prepare the next poll automatically each week</label>
         <label class="mut" for="rep_day">Event day</label>
@@ -160,8 +187,10 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
         <div id="repmsg" class="mut" style="margin-top:8px"></div>
         <div class="mut" style="margin-top:8px">A draft is created every Sunday at about 10am. Members can't see a draft until you release it below. A poll is archived automatically when its time arrives.</div>
       </section>
+      </details>
 
-      <h2>Next poll message</h2>
+      <details open>
+        <summary class="sumh">Next poll message</summary>
       <section class="card">
         <div id="draftnote" class="mut"></div>
         <textarea id="msgtext" rows="5" style="margin-top:8px"></textarea>
@@ -169,22 +198,8 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
         <button id="releasebtn" class="secondary hidden">Release poll</button>
         <div id="copymsg" class="mut" style="margin-top:8px"></div>
       </section>
+      </details>
 
-      <h2>Manage the list</h2>
-      <div class="card"><ul id="manage"></ul></div>
-
-      <h2>Payments</h2>
-      <div class="card">
-        <ul id="payers"></ul>
-        <div id="paysum" class="mut" style="margin-top:8px"></div>
-      </div>
-
-      <h2>Past polls</h2>
-      <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
-
-      <h2>New poll</h2>
-      <button id="newpoll" class="secondary">New poll</button>
-      <div id="ownmsg" class="mut" style="margin-top:6px"></div>
     </div>
   </div>
 </main>
