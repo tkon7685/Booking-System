@@ -697,7 +697,7 @@ function renderAdmin() {
     ul.append(li);
     if (p.paid) paid++;
   });
-  $('paysum').textContent = '$' + `${paid} of ${payers.length} paid`;
+  $('paysum').textContent = `${paid} of ${payers.length} paid`;
 
 
   // Past polls with payment tick boxes for each person
@@ -713,7 +713,7 @@ function renderAdmin() {
     det.style.marginBottom = '10px';
     const sm = document.createElement('summary');
     const date = d.event && d.event.startsAt ? new Date(d.event.startsAt).toLocaleDateString() : 'no date';
-    const owed = d.event && d.event.amount ? ` · owed ${d.event.amount}` : '';
+    const owed = d.event && d.event.amount ? ` · ${d.event.amount}pp` : '';
     sm.textContent = `${(d.event && d.event.title) || 'Session'} · ${date}${owed} · ${paidCount} of ${people.length} paid`;
     det.append(sm);
     const list = el('ul');
