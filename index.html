@@ -713,7 +713,7 @@ function renderAdmin() {
     det.style.marginBottom = '10px';
     const sm = document.createElement('summary');
     const date = d.event && d.event.startsAt ? new Date(d.event.startsAt).toLocaleDateString() : 'no date';
-    const owed = d.event && d.event.amount ? ` · ${d.event.amount}pp` : '';
+    const owed = d.event && d.event.amount ? ` · $` + ` ${d.event.amount}pp` : '';
     sm.textContent = `${(d.event && d.event.title) || 'Session'} · ${date}${owed} · ${paidCount} of ${people.length} paid`;
     det.append(sm);
     const list = el('ul');
