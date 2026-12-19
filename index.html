@@ -144,6 +144,8 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
         <div class="mut" style="margin-top:8px">Group names are managed in the <b>Names</b> tab of your Google Sheet (column A, one name per row). Changes appear on the page automatically.</div>
         <button id="save">Save session</button>
         <div id="savemsg" class="mut" style="margin-top:8px"></div>
+        <button id="nextweek" class="secondary">Release next week's poll</button>
+        <div id="weekmsg" class="mut" style="margin-top:8px"></div>
       </section>
       </details>
 
@@ -724,6 +726,43 @@ function renderAdmin() {
     arch.append(det);
   });
 }
+
+$('unlock').onclick = async () => {
+  adminKey = $('key').value.trim();
+  localStorage.setItem('bookingAdminKey', adminKey);
+  await load();
+};
+
+$('save').onclick = async () => {
+  const when = $('f_when').value;
+  if (!when) { $('savemsg').textContent = 'Pick a date and time.'; return; }
+  try {
+    await api('saveEvent', {
+      title: $('f_title').value.trim(),
+      startsAt: new Date(when).toISOString(),
+      location: $('f_location').value.trim(),
+      limit: parseInt($('f_limit').value, 10)
+    });
+    $('savemsg').textContent = `Saved. Maximum attendance is ${$('f_limit').value}.`;
+    formPrefilled = false;
+    await load();
+  } catch (e) {
+    $('savemsg').textContent = e.message;
+  }
+};
+
+  
+// Archives this poll and releases the same session one week later.
+$('nextweek').onclick = async () => {
+  try {
+    const res = await api('nextWeekPoll');
+    formPrefilled = false;
+    $('weekmsg').textContent = 'Released for ' + new Date(res.startsAt).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) + '. This poll has been archived.';
+    await load();
+  } catch (e) {
+    $('weekmsg').textContent = e.message;
+  }
+};
 
 $('unlock').onclick = async () => {
   adminKey = $('key').value.trim();
