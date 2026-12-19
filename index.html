@@ -29,6 +29,7 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
 li:last-child{border-bottom:0}
 .tag{font-size:12px;padding:2px 8px;border-radius:99px;background:#8883}
 .notice{border-left:4px solid var(--warn);padding:10px 12px;border-radius:8px;background:#d9770614;margin-top:12px}
+.err{color:var(--bad);font-size:14px;margin-top:8px}
 .row{display:flex;gap:8px;align-items:center}
 .hidden{display:none}
 summary.sumh{font-size:17px;font-weight:600;cursor:pointer;padding:2px 0}
@@ -39,7 +40,7 @@ nav a{color:var(--acc);margin-right:12px}
 #barfill.full{background:var(--warn)}
 #where a,#cal a{color:var(--acc);font-weight:600;text-decoration:none}
 .rn{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid #8884;background:var(--bg);color:var(--fg)}
-#sprites{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
+#sprites{position:relative;height:190px;margin-top:14px;overflow:hidden;pointer-events:none;z-index:1}
 .sprite{position:absolute;left:0;top:0;text-align:center;pointer-events:auto;cursor:pointer;user-select:none;will-change:transform}
 .sprite .face{display:block;font-size:30px;line-height:1;filter:drop-shadow(0 2px 2px #0006);animation:bob .5s ease-in-out infinite}
 .sprite.jump .face{animation:hop .5s ease-out}
@@ -55,7 +56,7 @@ nav a{color:var(--acc);margin-right:12px}
 <body>
 <main>
   <div id="loading" class="mut">Loading…</div>
-  <div id="err" class="card hidden" style="color:var(--bad)"></div>
+  <div id="err" class="card err hidden"></div>
 
   <!-- Voting view -->
   <div id="votes" class="hidden">
@@ -93,6 +94,9 @@ nav a{color:var(--acc);margin-right:12px}
       <summary class="sumh">Waitlist <span id="waitcount" class="mut"></span></summary>
       <ul id="waitlist" style="margin-top:8px"></ul>
     </details>
+
+    <!-- Pong game, below the waitlist -->
+    <div id="sprites" aria-hidden="true"></div>
   </div>
 
   <!-- Organiser view (#admin) -->
@@ -104,7 +108,7 @@ nav a{color:var(--acc);margin-right:12px}
       <label class="mut" for="key">Organiser key</label>
       <input id="key" type="password">
       <button id="unlock">Unlock</button>
-      <div id="keymsg" class="mut" style="color:var(--bad)"></div>
+      <div id="keymsg" class="err"></div>
     </section>
 
     <div id="panel" class="hidden">
@@ -120,7 +124,7 @@ nav a{color:var(--acc);margin-right:12px}
         <input id="f_location" placeholder="e.g. Centennial Park Tennis Courts">
         <label class="mut" for="f_limit">Maximum attendance (seats)</label>
         <input id="f_limit" type="number" min="1" max="500" value="10">
-        <label class="mut" for="f_roster">Group names (one per line). If you add names, people search for their name from this list.</label>
+        <label class="mut" for="f_roster">Group names (one per line). People search for their name from this list.</label>
         <textarea id="f_roster" rows="6"></textarea>
         <button id="save">Save session</button>
         <div id="savemsg" class="mut" style="margin-top:8px"></div>
@@ -144,8 +148,6 @@ nav a{color:var(--acc);margin-right:12px}
     </div>
   </div>
 </main>
-
-<div id="sprites" aria-hidden="true"></div>
 
 <script>
 // ---- Set this to your Apps Script web app URL ----
@@ -171,7 +173,7 @@ if (!voterId) {
   localStorage.setItem('bookingVoterId', voterId);
 }
 let adminKey = localStorage.getItem('bookingAdminKey') || '';
-let state = null, formPrefilled = false, armed = false, pendingAction = null;
+let state = null, formPrefilled = false, pendingAction = null;
 
 async function api(action, extra = {}) {
   const res = await fetch(API_URL, {
@@ -210,10 +212,9 @@ function render() {
   const admin = location.hash === '#admin';
   $('votes').classList.toggle('hidden', admin);
   $('admin').classList.toggle('hidden', !admin);
-  $('sprites').style.display = admin ? 'none' : '';
   if (!state) return;
   if (admin) renderAdmin();
-  else { renderVote(); syncSprites(); }
+  else renderVote();
 }
 
 // Built-in confirmation box (window.confirm does not work on published pages).
@@ -239,6 +240,7 @@ function sessionIsWithin48h() {
   return start > Date.now() && start - Date.now() < LATE_MS;
 }
 
+// Asks first when removing a confirmed place while nobody is on the waitlist.
 function removeWithCheck(isConfirmed, go) {
   if (isConfirmed && state.waitlist.length === 0) {
     const text = sessionIsWithin48h()
@@ -250,20 +252,24 @@ function removeWithCheck(isConfirmed, go) {
   go();
 }
 
-// ---- Searchable group names ----
+// ---- Searchable group names: suggestions appear as soon as the person starts typing ----
 function groupNames() {
   return state && Array.isArray(state.names) ? state.names : [];
 }
 
-// Shows matching group names as the person types. Names already on the list are hidden.
 function showSuggestions() {
   const roster = groupNames();
   const box = $('nameSug');
   box.replaceChildren();
-  if (!roster.length || (state && state.mine && state.mine.name)) { box.classList.add('hidden'); return; }
   const q = $('name').value.trim().toLowerCase();
+  if (!q || (state && state.mine && state.mine.name)) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  if (!roster.length) {
+    box.append(el('span', 'No group names have been added yet. Ask the organiser.', 'mut'));
+    return;
+  }
   const taken = new Set([...state.confirmed, ...state.waitlist].filter(p => !p.guest && !p.you).map(p => p.name.toLowerCase()));
-  const matches = roster.filter(n => !taken.has(n.toLowerCase()) && (!q || n.toLowerCase().includes(q))).slice(0, 6);
+  const matches = roster.filter(n => !taken.has(n.toLowerCase()) && n.toLowerCase().includes(q)).slice(0, 6);
   box.classList.toggle('hidden', matches.length === 0);
   matches.forEach(n => {
     const b = el('button', n, 'secondary small');
@@ -360,7 +366,7 @@ function renderVote() {
   $('vote').textContent = going ? 'Remove my vote' : "I'm in";
   $('vote').className = going ? 'danger' : '';
 
-  // Once someone has a name, it is locked for this poll.
+  // Once someone has a name, it is locked.
   if (mine && mine.name) { $('name').value = mine.name; $('name').disabled = true; }
   else { $('name').disabled = false; }
   if (!$('nameSug').classList.contains('hidden')) showSuggestions();
@@ -385,6 +391,7 @@ function renderVote() {
   $('waitcount').textContent = `(${state.waitlist.length})`;
   fillList('confirmed', state.confirmed, 'No one yet');
   fillList('waitlist', state.waitlist, 'Nobody waiting');
+  syncSprites();
 }
 
 function fillList(id, arr, empty) {
@@ -428,28 +435,36 @@ function renderPlus(going) {
 
 $('vote').onclick = async () => {
   const going = !(state.mine && state.mine.status === 'going');
-  if (going) await action('setSelf', { going: true, name: $('name').value.trim() });
-  else removeWithCheck(!!(state.mine && state.mine.confirmed), () => action('setSelf', { going: false }));
+  if (going) {
+    const name = $('name').value.trim();
+    if (!name) { $('mystatus').textContent = 'Type your name first.'; return; }
+    await action('setSelf', { going: true, name });
+  } else {
+    removeWithCheck(!!(state.mine && state.mine.confirmed), () => action('setSelf', { going: false }));
+  }
 };
 
-// ---- Pong along the bottom of the page. Attendees sit at random spots on the court and the ball bounces off them. ----
+// ---- Pong below the waitlist. Attendees sit at random spots on the court and the ball bounces off them. ----
 const SW = 40, SH = 52, BALL = 14, PAD_W = 8, PAD_H = 56, PAD_SPEED = 3.3, LEFT_X = 8;
+const stage = $('sprites');
+const stageW = () => stage.clientWidth;
+const stageH = () => stage.clientHeight;
 const sprites = new Map();
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const petFor = key => PETS[[...key].reduce((a, c) => a + c.charCodeAt(0), 0) % PETS.length];
-const courtTop = () => Math.max(0, innerHeight - 170);
-const courtBottom = () => innerHeight - 12;
-const rightX = () => innerWidth - LEFT_X - PAD_W;
+const courtTop = () => 10;
+const courtBottom = () => stageH() - 10;
+const rightX = () => stageW() - LEFT_X - PAD_W;
 const ballEl = el('div', null, 'ball');
 const paddles = {
-  left: { el: el('div', null, 'paddle'), y: (courtTop() + courtBottom()) / 2 - PAD_H / 2 },
-  right: { el: el('div', null, 'paddle'), y: (courtTop() + courtBottom()) / 2 - PAD_H / 2 }
+  left: { el: el('div', null, 'paddle'), y: 60 },
+  right: { el: el('div', null, 'paddle'), y: 60 }
 };
-$('sprites').append(ballEl, paddles.left.el, paddles.right.el);
+stage.append(ballEl, paddles.left.el, paddles.right.el);
 let ball = null;
 
 function randomSpot() {
-  const minX = 70, maxX = Math.max(minX, innerWidth - 70 - SW);
+  const minX = 70, maxX = Math.max(minX, stageW() - 70 - SW);
   const minY = courtTop() + 16, maxY = Math.max(minY, courtBottom() - SH - 16);
   return { x: minX + Math.random() * (maxX - minX), y: minY + Math.random() * (maxY - minY) };
 }
@@ -460,12 +475,12 @@ function makeSprite(key, name) {
   const nm = el('span', name, 'nm');
   node.append(face, nm);
   node.onclick = () => { node.classList.remove('jump'); void node.offsetWidth; node.classList.add('jump'); };
-  $('sprites').append(node);
+  stage.append(node);
   const spot = randomSpot();
   return { el: node, face, nm, name, x: spot.x, y: spot.y, lastHit: 0 };
 }
 
-// One sprite per person on the attending list (keyed by name and order, since the page does not hold IDs).
+// One sprite per person on the attending list.
 function syncSprites() {
   const counts = {};
   const items = state.confirmed.map(p => {
@@ -486,7 +501,7 @@ function syncSprites() {
 
 function serve(dir) {
   ball = {
-    x: innerWidth / 2 - BALL / 2,
+    x: stageW() / 2 - BALL / 2,
     y: (courtTop() + courtBottom()) / 2,
     vx: dir * 4.5,
     vy: (Math.random() * 2 - 1) * 2.5
@@ -501,7 +516,7 @@ function reflect(p, dir) {
 
 function stepBall() {
   if (!ball) { serve(Math.random() < 0.5 ? -1 : 1); return; }
-  const top = courtTop(), bot = courtBottom(), W = innerWidth;
+  const top = courtTop(), bot = courtBottom(), W = stageW();
   ball.x += ball.vx;
   ball.y += ball.vy;
   if (ball.y < top) { ball.y = top; ball.vy = Math.abs(ball.vy); }
@@ -560,7 +575,8 @@ function placeAll() {
 }
 
 function tickSprites() {
-  if (!reduceMotion) {
+  // Only run while the voting view is on screen.
+  if (!reduceMotion && stage.offsetParent !== null && stageW() > 0) {
     stepBall();
     placeAll();
   }
@@ -585,15 +601,15 @@ function renderAdmin() {
     const ev = state.event;
     $('f_title').value = ev.title || '';
     $('f_location').value = ev.location || '';
-    $('f_roster').value = (state.names || []).join('\n');
     $('f_limit').value = state.limit;
+    $('f_roster').value = groupNames().join('\n');
     if (ev.startsAt) {
       const d = new Date(ev.startsAt);
       $('f_when').value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     }
   }
 
-  // Manage the list: rename or remove (two taps to remove)
+  // Manage the list: rename, or remove with one click
   const manage = $('manage');
   manage.replaceChildren();
   const onList = state.onList || [];
@@ -620,16 +636,7 @@ function renderAdmin() {
     };
 
     const b = el('button', 'Remove', 'secondary small');
-    b.onclick = () => {
-      if (b.dataset.armed !== '1') {
-        b.dataset.armed = '1';
-        b.textContent = 'Tap to confirm';
-        b.className = 'danger small';
-        setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Remove'; b.className = 'secondary small'; } }, 4000);
-        return;
-      }
-      action('adminRemove', { target: p.id });
-    };
+    b.onclick = () => action('adminRemove', { target: p.id });
     li.append(rn, b);
     manage.append(li);
   });
@@ -707,18 +714,8 @@ $('save').onclick = async () => {
   }
 };
 
-// Two taps so an accidental click cannot clear the poll.
+// One click starts a new poll. Votes are archived first.
 $('newpoll').onclick = async () => {
-  const b = $('newpoll');
-  if (!armed) {
-    armed = true;
-    b.textContent = 'Tap again to archive and clear votes';
-    b.className = 'danger';
-    setTimeout(() => { armed = false; b.textContent = 'New poll'; b.className = 'secondary'; }, 4000);
-    return;
-  }
-  armed = false;
-  b.textContent = 'New poll'; b.className = 'secondary';
   try {
     await api('newPoll');
     formPrefilled = false;
