@@ -261,9 +261,9 @@ function showSuggestions() {
   const box = $('nameSug');
   box.replaceChildren();
   if (!roster.length || (state && state.mine && state.mine.name)) { box.classList.add('hidden'); return; }
-  const q = $('name').value.trim().toLowerCase();
+  if (!q) { box.classList.add('hidden'); return; }
   const taken = new Set([...state.confirmed, ...state.waitlist].filter(p => !p.guest && !p.you).map(p => p.name.toLowerCase()));
-  const matches = roster.filter(n => !taken.has(n.toLowerCase()) && (!q || n.toLowerCase().includes(q))).slice(0, 6);
+  const matches = roster.filter(n => !taken.has(n.toLowerCase()) && (n.toLowerCase().includes(q))).slice(0, 6);
   box.classList.toggle('hidden', matches.length === 0);
   matches.forEach(n => {
     const b = el('button', n, 'secondary small');
