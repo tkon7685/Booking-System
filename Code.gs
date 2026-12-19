@@ -2,12 +2,16 @@
 //
 // Required sheets (exact names, headers in row 1):
 //   Settings: key | value
+//   Names:    name            (one name per row from row 2 down, in column A)
 //   Votes:    voterId | name | parent | status | at | lateCancel | lateSeats | paid
 //             (older sheets may also have a "seats" column; it is ignored)
 //   Archive:  archivedAt | data
 //
-// Organiser key: Project Settings (gear) > Script properties > Add property
-// Name: ADMIN_KEY   Value: a long secret phrase you choose.
+// Script properties (Project Settings > Script properties):
+//   ADMIN_KEY   your organiser key (a long secret phrase)
+//
+// After pasting, choose installTriggers in the function list and click Run once.
+// It sets a check every 5 minutes that archives the current poll once its time has passed.
 
 const CONFIG = {
   DEFAULT_LIMIT: 10,   // maximum queue places (each person and each +1 takes one)
@@ -58,6 +62,9 @@ function route(req) {
       requireAdmin(isAdmin);
       upsert('Votes', 'voterId', String(req.target), { paid: !!req.paid });
       return { ok: true };
+    case 'setArchivePaid':
+      requireAdmin(isAdmin);
+      return setArchivePaid(req);
     case 'adminRemove':
       requireAdmin(isAdmin);
       upsert('Votes', 'voterId', String(req.target), { status: 'out' });
@@ -65,6 +72,9 @@ function route(req) {
     case 'adminRename':
       requireAdmin(isAdmin);
       return adminRename(req);
+    case 'nextWeekPoll':
+      requireAdmin(isAdmin);
+      return nextWeekPoll();
     case 'newPoll':
       requireAdmin(isAdmin);
       return newPoll();
@@ -90,6 +100,10 @@ function labelOf(v) {
   return v.parent ? `${v.name || 'Someone'} +1` : (v.name || 'Someone');
 }
 
+function slotOf(voterId) {
+  return parseInt(String(voterId).split('-p').pop(), 10);
+}
+
 function state(voter, isAdmin) {
   const ev = getEvent();
   const N = limitOf(ev);
@@ -110,11 +124,11 @@ function state(voter, isAdmin) {
   const out = {
     me: { admin: isAdmin },
     event: ev,
+    names: getNames(),
     limit: N,
     used: lay.used,
     confirmed: lay.confirmed.map(pub),
     waitlist: lay.waitlist.map(pub),
-    names: getNames(),
     owes: myRows.some(v => isTrue(v.lateCancel) && !isTrue(v.paid)),
     mine: mine && mine.status ? {
       status: mine.status,
@@ -138,14 +152,14 @@ function state(voter, isAdmin) {
         why: confIds.has(String(v.voterId)) ? 'Attending' : 'Late cancel',
         paid: isTrue(v.paid)
       }));
-    out.archive = rows('Archive').map(r => ({ archivedAt: r.archivedAt, data: safeParse(r.data) })).reverse();
+    out.archive = rows('Archive').map(r => ({ row: r._row, archivedAt: r.archivedAt, data: safeParse(r.data) })).reverse();
   }
   return out;
 }
 
 // Joining or leaving yourself. Your +1s are not affected by this.
-// A name is chosen once and then locked for this poll. If the session has a group list,
-// the name must match one on it, and nobody else can already be using it.
+// A name is chosen once and locked. If the group list has names, the name must be on it,
+// and nobody else can already be using it.
 function setSelf(req, voter) {
   const ev = getEvent();
   const votes = rows('Votes');
@@ -156,9 +170,9 @@ function setSelf(req, voter) {
     let name = mine && mine.name ? mine.name : '';
     if (!name) {
       const typed = String(req.name || '').trim().slice(0, CONFIG.MAX_NAME_LENGTH);
-      const roster = getNames();
-      if (roster.length) {
-        name = roster.find(n => n.toLowerCase() === typed.toLowerCase()) || '';
+      const names = getNames();
+      if (names.length) {
+        name = names.find(n => n.toLowerCase() === typed.toLowerCase()) || '';
         if (!name) throw new Error('Pick your name from the suggestions.');
         const taken = votes.some(v => v.status === 'going' && !v.parent && String(v.voterId) !== voter &&
           String(v.name).toLowerCase() === name.toLowerCase());
@@ -211,7 +225,7 @@ function addPlus(voter) {
 function removePlus(req, voter) {
   const votes = rows('Votes');
   const gid = voter + '-p' + parseInt(req.slot, 10);
-  const g = votes.find(v => String(v.voterId) === gid && String(v.parent) === voter && v.status === 'going');
+  const g = votes.find(v => String(v.voterId) === gid && v.status === 'going');
   if (g) cancelRows([g], votes, getEvent());
   return { ok: true };
 }
@@ -245,25 +259,55 @@ function adminRename(req) {
   return { ok: true };
 }
 
+// Saves the session details (title, date and time, location and maximum attendance).
 function saveEvent(req) {
-  const roster = Array.isArray(req.roster)
-    ? req.roster.map(n => String(n).trim().slice(0, CONFIG.MAX_NAME_LENGTH)).filter(Boolean)
-    : [];
   const ev = {
     title: req.title || 'Session',
     startsAt: req.startsAt || '',
-    price: req.price || '',
     location: req.location || '',
     limit: Math.max(1, parseInt(req.limit, 10) || CONFIG.DEFAULT_LIMIT)
   };
   upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(ev) });
-  if (Array.isArray(req.roster)) saveNames(roster);
   return { ok: true };
 }
 
-// Saves the current poll to Archive, then clears the votes. Settings (including the group list) are kept.
+// Saves the current poll to Archive, then clears the votes. The session details are kept.
 function newPoll() {
   const ev = getEvent();
+  const votes = rows('Votes');
+  if (ev || votes.some(v => v.status)) archiveCurrentPoll(ev || {});
+  if (ev) upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(Object.assign({}, ev, { startsAt: '' })) });
+  return { ok: true };
+}
+
+// Archives the current poll, then releases the same session one week later (same day and time).
+function nextWeekPoll() {
+  const ev = getEvent();
+  if (!ev || !ev.startsAt) throw new Error('Set a date and time for this poll first.');
+  const start = new Date(ev.startsAt);
+  if (isNaN(start.getTime())) throw new Error('The date for this poll is not valid.');
+  archiveCurrentPoll(ev);
+  const next = addOneWeekSameTime(start);
+  upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(Object.assign({}, ev, { startsAt: next.toISOString() })) });
+  return { ok: true, startsAt: next.toISOString() };
+}
+
+// Exactly one week later, at the same local clock time (corrected for daylight saving changes).
+function addOneWeekSameTime(date) {
+  const tz = Session.getScriptTimeZone();
+  const next = new Date(date.getTime() + 7 * 24 * 3600 * 1000);
+  const diff = offsetMinutes(next, tz) - offsetMinutes(date, tz);
+  return new Date(next.getTime() - diff * 60000);
+}
+
+function offsetMinutes(date, tz) {
+  const z = Utilities.formatDate(date, tz, 'Z'); // for example +1100
+  const sign = z.charAt(0) === '-' ? -1 : 1;
+  return sign * (parseInt(z.substr(1, 2), 10) * 60 + parseInt(z.substr(3, 2), 10));
+}
+
+// Saves the people and payments of the current poll to Archive, then clears its votes.
+function archiveCurrentPoll(ev) {
   const votes = rows('Votes');
   const lay = layout(limitOf(ev), votes);
   const confIds = new Set(lay.confirmed.map(v => String(v.voterId)));
@@ -274,52 +318,67 @@ function newPoll() {
       why: confIds.has(String(v.voterId)) ? 'Attending' : 'Late cancel',
       paid: isTrue(v.paid)
     }));
-  if (ev || votes.some(v => v.status)) {
-    sheet('Archive').appendRow([
-      new Date().toISOString(),
-      JSON.stringify({
-        event: ev,
-        people: people,
-        waitlist: lay.waitlist.map(v => ({ name: labelOf(v) }))
-      })
-    ]);
-  }
+  sheet('Archive').appendRow([
+    new Date().toISOString(),
+    JSON.stringify({
+      event: ev,
+      people: people,
+      waitlist: lay.waitlist.map(v => ({ name: labelOf(v) }))
+    })
+  ]);
   const s = sheet('Votes');
   const last = s.getLastRow();
   if (last > 1) s.getRange(2, 1, last - 1, s.getLastColumn()).clearContent();
-  if (ev) upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(Object.assign({}, ev, { startsAt: '' })) });
+}
+
+// Runs every 5 minutes. When the current poll's time has passed, it is archived and its votes are cleared.
+function autoRollover() {
+  const ev = getEvent();
+  if (!ev || !ev.startsAt) return;
+  const start = new Date(ev.startsAt);
+  if (isNaN(start.getTime()) || start.getTime() > Date.now()) return;
+  archiveCurrentPoll(ev);
+  upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(Object.assign({}, ev, { startsAt: '' })) });
+}
+
+// Ticks or unticks one person as paid in a past poll. The row number comes from the page.
+function setArchivePaid(req) {
+  const row = parseInt(req.row, 10);
+  const index = parseInt(req.index, 10);
+  const s = sheet('Archive');
+  if (!(row > 1) || row > s.getLastRow()) throw new Error('That past poll was not found.');
+  const d = safeParse(s.getRange(row, 2).getValue());
+  if (!d || !Array.isArray(d.people) || !d.people[index]) throw new Error('That person was not found in the past poll.');
+  d.people[index].paid = !!req.paid;
+  s.getRange(row, 2).setValue(JSON.stringify(d));
   return { ok: true };
 }
 
-// ---------- helpers ----------
+// Run once from the Apps Script editor: choose installTriggers in the function list, then click Run.
+// It removes the old weekly timer (if any) and sets the 5-minute check that archives a finished poll.
+function installTriggers() {
+  ScriptApp.getProjectTriggers().forEach(t => {
+    const f = t.getHandlerFunction();
+    if (f === 'autoRollover' || f === 'weeklyDraft') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('autoRollover').timeBased().everyMinutes(5).create();
+}
 
-// The group names come from the Names tab (one name per row, header "name" in A1).
-// If that tab is missing or empty, names saved in older versions of the session are used.
+// ---------- names ----------
+
+// Reads column A of the Names tab from row 2 down, so the header text does not matter.
 function getNames() {
-  let list = [];
   try {
-    list = rows('Names').map(r => String(r.name || '').trim()).filter(Boolean);
+    const s = sheet('Names');
+    const last = s.getLastRow();
+    if (last < 2) return [];
+    return s.getRange(2, 1, last - 1, 1).getValues().map(r => String(r[0]).trim()).filter(Boolean);
   } catch (e) {
-    list = [];
+    return [];
   }
-  if (!list.length) {
-    const ev = getEvent();
-    if (ev && Array.isArray(ev.roster)) list = ev.roster.map(n => String(n).trim()).filter(Boolean);
-  }
-  return list;
 }
 
-// Replaces everything in the Names tab with the list the organiser entered.
-function saveNames(list) {
-  const s = sheet('Names');
-  const last = s.getLastRow();
-  if (last > 1) s.getRange(2, 1, last - 1, 1).clearContent();
-  if (list.length) s.getRange(2, 1, list.length, 1).setValues(list.map(n => [n]));
-}
-
-function slotOf(voterId) {
-  return parseInt(String(voterId).split('-p').pop(), 10);
-}
+// ---------- helpers ----------
 
 function getEvent() {
   const r = rows('Settings').find(x => x.key === 'event');
