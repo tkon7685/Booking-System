@@ -58,6 +58,9 @@ function route(req) {
     case 'saveEvent':
       requireAdmin(isAdmin);
       return saveEvent(req);
+    case 'saveAmount':
+      requireAdmin(isAdmin);
+      return saveAmount(req);
     case 'setPaid':
       requireAdmin(isAdmin);
       upsert('Votes', 'voterId', String(req.target), { paid: !!req.paid });
@@ -259,13 +262,24 @@ function adminRename(req) {
   return { ok: true };
 }
 
+// Saves how much each person owes for this week's session. It is kept with the poll when archived.
+function saveAmount(req) {
+  const ev = getEvent();
+  if (!ev) throw new Error('Set up the session first.');
+  const amount = String(req.amount || '').trim().slice(0, 20);
+  upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(Object.assign({}, ev, { amount: amount })) });
+  return { ok: true };
+}
+
 // Saves the session details (title, date and time, location and maximum attendance).
 function saveEvent(req) {
+  const old = getEvent() || {};
   const ev = {
     title: req.title || 'Session',
     startsAt: req.startsAt || '',
     location: req.location || '',
-    limit: Math.max(1, parseInt(req.limit, 10) || CONFIG.DEFAULT_LIMIT)
+    limit: Math.max(1, parseInt(req.limit, 10) || CONFIG.DEFAULT_LIMIT),
+    amount: old.amount || ''
   };
   upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(ev) });
   return { ok: true };
@@ -286,7 +300,6 @@ function nextWeekPoll() {
   if (!ev || !ev.startsAt) throw new Error('Set a date and time for this poll first.');
   const start = new Date(ev.startsAt);
   if (isNaN(start.getTime())) throw new Error('The date for this poll is not valid.');
-  archiveCurrentPoll(ev);
   const next = addOneWeekSameTime(start);
   upsert('Settings', 'key', 'event', { key: 'event', value: JSON.stringify(Object.assign({}, ev, { startsAt: next.toISOString() })) });
   return { ok: true, startsAt: next.toISOString() };
