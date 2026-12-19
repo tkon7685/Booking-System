@@ -154,50 +154,19 @@ input,textarea,select{background:#0c1620;color:#e6f1ff;border:1px solid #2f5268}
 
       <details open>
         <summary class="sumh">Payments</summary>
-      <div class="card">
-        <ul id="payers"></ul>
-        <div id="paysum" class="mut" style="margin-top:8px"></div>
-      </div>
-      </details>
-
-      <details open>
-        <summary class="sumh">Past polls</summary>
-      <div class="card"><div id="archive" class="mut">No past polls saved yet.</div></div>
+        <div class="card">
+          <div class="mut" style="margin-bottom:6px">Current poll</div>
+          <ul id="payers"></ul>
+          <div id="paysum" class="mut" style="margin-top:8px"></div>
+          <div class="mut" style="margin:14px 0 6px">Past polls</div>
+          <div id="archive" class="mut">No past polls saved yet.</div>
+        </div>
       </details>
 
       <details open>
         <summary class="sumh">New poll</summary>
       <button id="newpoll" class="secondary">New poll</button>
       <div id="ownmsg" class="mut" style="margin-top:6px"></div>
-      </details>
-
-      <details open>
-        <summary class="sumh">Automatic next poll</summary>
-      <section class="card">
-        <label class="row" style="margin-top:8px"><input id="rep_on" type="checkbox" style="width:auto;margin:0"> Prepare the next poll automatically each week</label>
-        <label class="mut" for="rep_day">Event day</label>
-        <select id="rep_day" style="width:100%;padding:10px 12px;border-radius:10px;margin-top:4px">
-          <option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option>
-          <option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option>
-          <option value="6">Saturday</option>
-        </select>
-        <label class="mut" for="rep_time">Event time</label>
-        <input id="rep_time" type="time" value="18:00">
-        <button id="saverepeat">Save automatic settings</button>
-        <div id="repmsg" class="mut" style="margin-top:8px"></div>
-        <div class="mut" style="margin-top:8px">A draft is created every Sunday at about 10am. Members can't see a draft until you release it below. A poll is archived automatically when its time arrives.</div>
-      </section>
-      </details>
-
-      <details open>
-        <summary class="sumh">Next poll message</summary>
-      <section class="card">
-        <div id="draftnote" class="mut"></div>
-        <textarea id="msgtext" rows="5" style="margin-top:8px"></textarea>
-        <button id="copyrelease">Copy message and release poll</button>
-        <button id="releasebtn" class="secondary hidden">Release poll</button>
-        <div id="copymsg" class="mut" style="margin-top:8px"></div>
-      </section>
       </details>
 
     </div>
@@ -665,27 +634,6 @@ function renderAdmin() {
     }
   }
 
-  // Weekly draft settings (filled once, so typing is not overwritten)
-  if (state.repeat && !$('rep_on').dataset.loaded) {
-    $('rep_on').checked = !!state.repeat.enabled;
-    $('rep_day').value = String(state.repeat.day);
-    $('rep_time').value = state.repeat.time;
-    $('rep_on').dataset.loaded = '1';
-  }
-
-  // Next poll message: refilled whenever the poll's details change
-  if (state.event) {
-    const key = JSON.stringify([state.event.title, state.event.startsAt, state.event.location]);
-    if ($('msgtext').dataset.key !== key) {
-      $('msgtext').value = pollMessage(state.event);
-      $('msgtext').dataset.key = key;
-    }
-  }
-  $('draftnote').textContent = state.draft
-    ? "This poll is a draft. Members can't see it until you release it."
-    : (state.event ? 'This poll is live for members.' : 'No poll is open.');
-  $('copyrelease').textContent = state.draft ? 'Copy message and release poll' : 'Copy message';
-
   // Manage the list: rename, or remove with one click
   const manage = $('manage');
   manage.replaceChildren();
@@ -740,26 +688,37 @@ function renderAdmin() {
   });
   $('paysum').textContent = `${paid} of ${payers.length} paid`;
 
-  // Past polls
+
+  // Past polls with payment tick boxes for each person
   const arch = $('archive');
   arch.replaceChildren();
   const archive = state.archive || [];
   if (!archive.length) arch.textContent = 'No past polls saved yet.';
   archive.forEach(a => {
     const d = a.data || {};
+    const people = d.people || [];
+    const paidCount = people.filter(p => p.paid).length;
     const det = document.createElement('details');
     det.style.marginBottom = '10px';
-    const s = document.createElement('summary');
+    const sm = document.createElement('summary');
     const date = d.event && d.event.startsAt ? new Date(d.event.startsAt).toLocaleDateString() : 'no date';
-    s.textContent = `${(d.event && d.event.title) || 'Session'} · ${date} · archived ${new Date(a.archivedAt).toLocaleDateString()}`;
-    det.append(s);
+    sm.textContent = `${(d.event && d.event.title) || 'Session'} · ${date} · ${paidCount} of ${people.length} paid`;
+    det.append(sm);
     const list = el('ul');
-    (d.people || []).forEach(p => {
+    people.forEach((p, idx) => {
       const li = el('li');
-      li.append(el('span', `${p.name} · ${p.why}`), el('span', p.paid ? 'paid' : 'not paid', 'tag'));
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.style.width = 'auto';
+      cb.style.margin = '0';
+      cb.checked = !!p.paid;
+      cb.onchange = () => action('setArchivePaid', { row: a.row, index: idx, paid: cb.checked });
+      const lab = el('label', null, 'row');
+      lab.append(cb, el('span', `${p.name} · ${p.why}`));
+      li.append(lab);
       list.append(li);
     });
-    if (!(d.people || []).length) list.append(el('li', 'No one confirmed or late-cancelled', 'mut'));
+    if (!people.length) list.append(el('li', 'No one confirmed or late-cancelled', 'mut'));
     det.append(list);
     if ((d.waitlist || []).length) det.append(el('div', `Waitlist: ${d.waitlist.map(w => w.name).join(', ')}`, 'mut'));
     arch.append(det);
@@ -790,60 +749,6 @@ $('save').onclick = async () => {
   }
 };
 
-$('saverepeat').onclick = async () => {
-  try {
-    await api('saveRepeat', { enabled: $('rep_on').checked, day: parseInt($('rep_day').value, 10), time: $('rep_time').value });
-    $('repmsg').textContent = $('rep_on').checked
-      ? 'Saved. A draft will be prepared each Sunday.'
-      : 'Saved. Automatic drafts are off.';
-    await load();
-  } catch (e) {
-    $('repmsg').textContent = e.message;
-  }
-};
-
-// The text to post in the group chat.
-function pollMessage(ev) {
-  const when = ev.startsAt
-    ? new Date(ev.startsAt).toLocaleString(undefined, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })
-    : 'date to be confirmed';
-  const where = ev.location ? ` at ${ev.location}` : '';
-  const link = location.href.split('#')[0];
-  return `Poll for this week's session is out. ${ev.title || 'Session'}: ${when}${where}. Tap the link to join the list (add +1s if you're bringing someone): ${link}`;
-}
-
-async function releaseNow() {
-  try {
-    await api('releasePoll');
-    $('copymsg').textContent = 'Released. Members can now see the poll.';
-    $('releasebtn').classList.add('hidden');
-    await load();
-  } catch (e) {
-    $('copymsg').textContent = e.message;
-  }
-}
-
-// The poll is only released after the text has been copied.
-$('copyrelease').onclick = async () => {
-  const text = $('msgtext').value;
-  let copied = false;
-  try {
-    await navigator.clipboard.writeText(text);
-    copied = true;
-  } catch (e) {
-    $('msgtext').focus();
-    $('msgtext').select();
-    try { copied = document.execCommand('copy'); } catch (err) { copied = false; }
-  }
-  if (!copied) {
-    $('copymsg').textContent = 'The copy did not work. Copy the text above by hand, then tap Release poll.';
-    $('releasebtn').classList.remove('hidden');
-    return;
-  }
-  $('copymsg').textContent = 'Copied.';
-  if (state.draft) await releaseNow();
-};
-$('releasebtn').onclick = releaseNow;
 
 // One click starts a new poll. Votes are archived first.
 $('newpoll').onclick = async () => {
