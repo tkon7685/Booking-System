@@ -125,7 +125,7 @@ nav a{color:var(--acc);margin-right:12px}
         <label class="mut" for="f_limit">Maximum attendance (seats)</label>
         <input id="f_limit" type="number" min="1" max="500" value="10">
         <label class="mut" for="f_roster">Group names (one per line). People search for their name from this list.</label>
-        <textarea id="f_roster" rows="6"></textarea>
+        <div class="mut" style="margin-top:8px">Group names are managed in the <b>Names</b> tab of your Google Sheet (column A, one name per row). Changes appear on the page automatically.</div>
         <button id="save">Save session</button>
         <div id="savemsg" class="mut" style="margin-top:8px"></div>
       </section>
@@ -367,7 +367,7 @@ function renderVote() {
   $('vote').className = going ? 'danger' : '';
 
   // Once someone has a name, it is locked.
-  if (mine && mine.name) { $('name').value = mine.name; $('name').disabled = true; }
+  if (mine && mine.name) { $('name').value = mine.name; $('name').disabled = true; $('nameSug').classList.add('hidden');}
   else { $('name').disabled = false; }
   if (!$('nameSug').classList.contains('hidden')) showSuggestions();
 
@@ -434,7 +434,9 @@ function renderPlus(going) {
 }
 
 $('vote').onclick = async () => {
+  $('nameSug').classList.add('hidden');
   const going = !(state.mine && state.mine.status === 'going');
+  $('nameSug').replaceChildren();
   if (going) {
     const name = $('name').value.trim();
     if (!name) { $('mystatus').textContent = 'Type your name first.'; return; }
@@ -602,7 +604,6 @@ function renderAdmin() {
     $('f_title').value = ev.title || '';
     $('f_location').value = ev.location || '';
     $('f_limit').value = state.limit;
-    $('f_roster').value = groupNames().join('\n');
     if (ev.startsAt) {
       const d = new Date(ev.startsAt);
       $('f_when').value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -703,7 +704,6 @@ $('save').onclick = async () => {
       title: $('f_title').value.trim(),
       startsAt: new Date(when).toISOString(),
       location: $('f_location').value.trim(),
-      roster: $('f_roster').value.split('\n').map(s => s.trim()).filter(Boolean),
       limit: parseInt($('f_limit').value, 10)
     });
     $('savemsg').textContent = `Saved. Maximum attendance is ${$('f_limit').value}.`;
